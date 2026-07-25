@@ -1,0 +1,17 @@
+**/node_modules
+**/.venv
+**/dist
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/__pycache__
+**/*.egg-info
+.git
+.github
+.data
+spool
+docs
+*.md
+!README.md
+.env
+.env.local

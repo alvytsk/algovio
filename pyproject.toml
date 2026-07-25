@@ -1,0 +1,149 @@
+[project]
+name = "algovio"
+version = "0.1.0"
+description = "Algovio monorepo root (uv workspace)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "algovio-api",
+    "algovio-contracts",
+    "algovio-dispatcher",
+    "algovio-local-runner",
+    "algovio-problem-schema",
+]
+
+[tool.uv.workspace]
+members = [
+    "packages/contracts",
+    "packages/problem-schema",
+    "services/api",
+    "services/dispatcher",
+    "sandbox/local-runner",
+]
+
+[tool.uv.sources]
+algovio-api = { workspace = true }
+algovio-contracts = { workspace = true }
+algovio-dispatcher = { workspace = true }
+algovio-local-runner = { workspace = true }
+algovio-problem-schema = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "aiosqlite>=0.20",
+    "anyio>=4.6",
+    "httpx>=0.28",
+    "mypy>=1.14",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "ruff>=0.9",
+    "types-pyyaml>=6.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+# ---------------------------------------------------------------- ruff
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["**/alembic/versions/*.py"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle
+    "W",
+    "F",   # pyflakes
+    "I",   # isort
+    "N",   # pep8-naming
+    "UP",  # pyupgrade
+    "B",   # bugbear
+    "C4",  # comprehensions
+    "SIM", # simplify
+    "TID", # tidy imports
+    "RUF",
+    "ASYNC",
+    "S",    # bandit
+    "BLE",  # blind except
+    "PERF", # performance anti-patterns
+]
+ignore = [
+    "S101", # assert is fine in this codebase (tests + invariants)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S", "B017"]
+"services/api/app/cli/*.py" = ["S603", "S607"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["algovio_contracts", "algovio_problem_schema", "app", "dispatcher", "local_runner"]
+
+# ---------------------------------------------------------------- mypy
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unused_ignores = true
+warn_return_any = true
+disallow_untyped_defs = true
+plugins = ["pydantic.mypy"]
+mypy_path = [
+    "packages/contracts",
+    "packages/problem-schema",
+    "services/api",
+    "services/dispatcher",
+    "sandbox/local-runner",
+]
+exclude = [
+    "(^|/)(\\.venv|node_modules|alembic/versions)/",
+    # Three files are named `conftest.py`, which mypy cannot tell apart when it
+    # crawls the tree (they all become the module `conftest`). The per-service
+    # ones are still type-checked when a test imports them as `tests.conftest`;
+    # this only stops the ambiguous crawl.
+    "/tests/conftest\\.py$",
+    # Problem content is authored, not imported: `starter.py` is a stub the
+    # user fills in, and `reference.py` is only ever executed in the sandbox.
+    "^content/",
+]
+
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*", "celery.*", "kombu.*", "yaml.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# redis-py ships partial annotations: `from_url` and `aclose` are untyped.
+module = ["app.infrastructure.redis.events"]
+disallow_untyped_calls = false
+
+[[tool.mypy.overrides]]
+# `@celery_app.task` is an untyped decorator; the task body is still checked.
+module = ["dispatcher.tasks"]
+disallow_untyped_decorators = false
+
+[[tool.mypy.overrides]]
+module = ["tests.*", "*.tests.*"]
+disallow_untyped_defs = false
+
+# ---------------------------------------------------------------- pytest
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = [
+    "services/api/tests",
+    "services/dispatcher/tests",
+    "sandbox/local-runner/tests",
+]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Tests are plain functions. Without this, pytest tries to collect contract
+# models such as `TestBundle` and `TestCaseResult` as test classes.
+python_classes = []
+addopts = "-ra --strict-markers --strict-config"
+markers = [
+    "container: requires the hardened sandbox container (network/filesystem isolation); skipped on the host",
+]
+filterwarnings = ["error::DeprecationWarning:app.*"]

@@ -1,0 +1,59 @@
+# Git hooks for Algovio. Installed with `make hooks` (or automatically by
+# `pnpm install`, since the `lefthook` npm package installs hooks on postinstall).
+#
+# Hooks stay fast: they only touch staged files. The full validation suite is
+# `make check`.
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: biome
+      glob: "*.{js,jsx,ts,tsx,json,jsonc,css}"
+      run: pnpm exec biome check --write --no-errors-on-unmatched {staged_files}
+      stage_fixed: true
+      skip:
+        - merge
+        - rebase
+
+    - name: ruff-format
+      glob: "*.py"
+      # --force-exclude: paths passed explicitly still honour the
+      # `extend-exclude` in pyproject.toml (Alembic revisions).
+      run: uv run ruff format --force-exclude {staged_files}
+      stage_fixed: true
+      skip:
+        - merge
+        - rebase
+
+    - name: ruff-lint
+      glob: "*.py"
+      run: uv run ruff check --fix --force-exclude {staged_files}
+      stage_fixed: true
+      skip:
+        - merge
+        - rebase
+
+    - name: no-large-files
+      run: |
+        set -eu
+        for f in {staged_files}; do
+          size=$(wc -c < "$f")
+          if [ "$size" -gt 524288 ]; then
+            echo "refusing to commit large file: $f ($size bytes)" >&2
+            exit 1
+          fi
+        done
+      skip:
+        - merge
+        - rebase
+
+pre-push:
+  parallel: true
+  jobs:
+    - name: mypy
+      glob: "*.py"
+      run: uv run mypy .
+
+    - name: typecheck-web
+      glob: "*.{ts,tsx}"
+      run: pnpm run typecheck

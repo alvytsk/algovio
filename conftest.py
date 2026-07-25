@@ -1,0 +1,145 @@
+"""Fixtures shared by the API and dispatcher suites.
+
+They live at the repository root because both `services/api/tests` and
+`services/dispatcher/tests` need them, and pytest only allows fixture plugins
+to be declared in the root conftest.
+
+The suite runs against SQLite (aiosqlite) on a temporary file rather than
+PostgreSQL, so `make test` works before `docker compose up`. The models use
+portable column types (`sa.Uuid`, `JSON` with a JSONB variant) precisely so
+this is possible. Anything genuinely PostgreSQL-specific — `FOR UPDATE SKIP
+LOCKED` in the outbox relay — is guarded by a dialect check and exercised
+against PostgreSQL in the compose stack.
+
+Each test gets its own empty database file; there is no shared state to leak.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from algovio_contracts import ExecutionMode
+from algovio_problem_schema import load_problem
+from app.config import Settings, get_settings
+from app.infrastructure.database import session as session_module
+from app.infrastructure.redis.events import InMemoryEventBus
+from app.main import create_app
+from app.models import Base
+from app.modules.problems.models import Problem, ProblemVersion
+
+REPO_ROOT = Path(__file__).resolve().parent
+TWO_SUM_DIR = REPO_ROOT / "content" / "problems" / "two-sum"
+
+
+def _reset_caches() -> None:
+    """Drop the process-wide settings/engine caches between tests."""
+    get_settings.cache_clear()
+    session_module.get_engine.cache_clear()
+    session_module.get_sessionmaker.cache_clear()
+
+
+@pytest.fixture
+def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Settings]:
+    """Real `Settings`, built from the environment like in production."""
+    database_path = tmp_path / "algovio-test.sqlite"
+    monkeypatch.setenv("ENVIRONMENT", "test")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{database_path}")
+    monkeypatch.setenv("DATABASE_SYNC_URL", f"sqlite:///{database_path}")
+    # No Redis in the test suite: the SSE stream falls back to polling, which
+    # is exactly the degraded path we want covered anyway.
+    monkeypatch.setenv("REDIS_URL", "")
+    monkeypatch.setenv("SSE_POLL_INTERVAL_MS", "20")
+    monkeypatch.setenv("SSE_HEARTBEAT_SECONDS", "0.05")
+    monkeypatch.setenv("SSE_MAX_DURATION_SECONDS", "5")
+
+    _reset_caches()
+    yield get_settings()
+    _reset_caches()
+
+
+@pytest.fixture
+async def database(settings: Settings) -> AsyncIterator[None]:
+    engine = session_module.get_engine()
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    yield
+    await engine.dispose()
+
+
+@pytest.fixture
+async def session(database: None) -> AsyncIterator[AsyncSession]:
+    async with session_module.get_sessionmaker()() as db_session:
+        yield db_session
+
+
+@pytest.fixture
+async def seeded_problem(database: None) -> Problem:
+    """The Two Sum problem, straight from `content/problems/two-sum`.
+
+    Seeded through the model layer rather than the seed command, because the
+    seed command also uploads bundles to object storage and these tests have no
+    Garage.
+    """
+    loaded = load_problem(TWO_SUM_DIR)
+    manifest = loaded.manifest
+
+    async with session_module.get_sessionmaker()() as db_session:
+        problem = Problem(
+            id=uuid.uuid4(),
+            slug=manifest.slug,
+            title=manifest.title,
+            statement=loaded.statement,
+            difficulty=manifest.difficulty,
+            status=manifest.status,
+            topics=list(manifest.topics),
+            patterns=list(manifest.patterns),
+            examples=[example.model_dump(by_alias=True) for example in manifest.examples],
+            constraints=list(manifest.constraints),
+        )
+        db_session.add(problem)
+        await db_session.flush()
+
+        version = ProblemVersion(
+            id=uuid.uuid4(),
+            problem_id=problem.id,
+            version=manifest.version,
+            entrypoint=manifest.entrypoint.model_dump(by_alias=True),
+            signature=manifest.signature,
+            starter_code=loaded.starter_code,
+            runtime_id=manifest.runtime,
+            harness_version=manifest.harness,
+            checker=manifest.checker,
+            limits=manifest.limits.model_dump(by_alias=True),
+            test_bundle_ref=loaded.bundle_ref(ExecutionMode.SUBMIT),
+            public_test_bundle_ref=loaded.bundle_ref(ExecutionMode.RUN),
+            public_test_count=len(loaded.public_bundle.cases),
+        )
+        db_session.add(version)
+        await db_session.flush()
+        problem.current_version_id = version.id
+        await db_session.commit()
+        await db_session.refresh(problem)
+        return problem
+
+
+@pytest.fixture
+async def client(settings: Settings, database: None) -> AsyncIterator[AsyncClient]:
+    app = create_app(settings)
+    app.state.settings = settings
+    app.state.event_bus = InMemoryEventBus()
+    app.state.bundle_store = None  # the HTTP surface never reads bundles
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as http_client:
+        yield http_client
+
+
+@pytest.fixture
+def reference_solution() -> str:
+    return (TWO_SUM_DIR / "reference.py").read_text(encoding="utf-8")

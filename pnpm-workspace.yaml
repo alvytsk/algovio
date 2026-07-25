@@ -1,0 +1,9 @@
+packages:
+  - "apps/*"
+  - "packages/contracts"
+
+# pnpm blocks dependency lifecycle scripts unless they are named here.
+# lefthook's install script fetches nothing — it only unpacks the binary that
+# `pnpm run prepare` then registers as the git hook manager.
+allowBuilds:
+  lefthook: true

@@ -1,0 +1,260 @@
+# Algovio — the complete local development environment.
+#
+#   make up      # or: docker compose up --build -d
+#   make seed
+#   open http://localhost:3000
+#
+# ⚠️  The `sandbox-local` service is a DEVELOPMENT sandbox. Its hardening
+# (no network, read-only root, dropped capabilities, no-new-privileges, a
+# tmpfs workspace, memory/CPU/pid limits) keeps a developer's machine usable
+# while iterating. It is NOT a production security boundary and must not be
+# exposed to untrusted submissions. Production execution requires one
+# disposable Firecracker microVM per submission — see
+# docs/security-boundaries.md and ADR-0005.
+#
+# Each service is given only the credentials it needs. In particular the
+# sandbox gets none: no database URL, no Redis URL, no object-storage keys.
+
+name: algovio
+
+services:
+  # --------------------------------------------------------------- frontend
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      args:
+        # Baked in at build time: the browser resolves this, so it must be the
+        # published host port rather than the compose service name.
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    networks:
+      - frontend
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://localhost:3000/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  # -------------------------------------------------------------- backend
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    environment:
+      ENVIRONMENT: local
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_SYNC_URL: ${DATABASE_SYNC_URL}
+      REDIS_URL: ${REDIS_URL}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
+      S3_REGION: ${S3_REGION}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      S3_BUCKET: ${S3_BUCKET}
+      API_CORS_ORIGINS: ${API_CORS_ORIGINS:-http://localhost:3000}
+      # Where `python -m app.cli.seed` looks for problem directories.
+      CONTENT_DIR: /app/content/problems
+    ports:
+      - "${API_PORT:-8000}:8000"
+    networks:
+      # `frontend` so a future reverse proxy can reach it from the web tier;
+      # today the browser talks to the published port.
+      - frontend
+      - application
+      - storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      garage-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8000/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  dispatcher:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/dispatcher.Dockerfile
+    environment:
+      ENVIRONMENT: local
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
+      S3_REGION: ${S3_REGION}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      S3_BUCKET: ${S3_BUCKET}
+      SANDBOX_BACKEND: local
+      SANDBOX_SPOOL_DIR: /spool
+    networks:
+      - application
+      - storage
+      # The sandbox itself has no network at all; `execution` is where the
+      # future sandbox-controller will live. See ADR-0006.
+      - execution
+    volumes:
+      - spool:/spool
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      garage-init:
+        condition: service_completed_successfully
+      # Waits for the schema: the api container applies migrations on start-up.
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # --------------------------------------------------------------- sandbox
+  sandbox-local:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/sandbox.Dockerfile
+      # Never the `test` target: that one carries the test suite and the rest
+      # of the workspace.
+      target: runtime
+    # ⚠️  DEVELOPMENT ONLY — not a production security boundary.
+    #
+    # No network at all. The dispatcher hands over jobs through files on the
+    # shared `spool` volume (ADR-0006), so user code cannot reach the API,
+    # PostgreSQL, Redis, Garage or the internet, and this container needs no
+    # credentials of any kind.
+    network_mode: none
+    read_only: true
+    user: "10001:10001"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    tmpfs:
+      # The only writable path besides the spool. Executions are unpacked
+      # here and the directory is deleted after each run.
+      - /workspace:rw,noexec,nosuid,nodev,size=64m,mode=1700
+    volumes:
+      - spool:/spool
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SANDBOX_SPOOL_DIR: /spool
+      SANDBOX_WORKSPACE_DIR: /workspace
+    restart: unless-stopped
+
+  # ------------------------------------------------------------ datastores
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-algovio}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-algovio}
+      POSTGRES_DB: ${POSTGRES_DB:-algovio}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    networks:
+      - application
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-algovio} -d ${POSTGRES_DB:-algovio}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    # Nothing in Redis is a source of truth: it carries queue messages and SSE
+    # wake-ups only, so persistence is off.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    networks:
+      - application
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # ---------------------------------------------------------- object storage
+  garage:
+    image: dxflrs/garage:v1.0.1
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN}
+      GARAGE_METRICS_TOKEN: ${GARAGE_METRICS_TOKEN}
+    ports:
+      - "${GARAGE_S3_PORT:-3900}:3900"
+      - "${GARAGE_ADMIN_PORT:-3903}:3903"
+    networks:
+      - storage
+    volumes:
+      - ./infrastructure/garage/garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+    healthcheck:
+      test: ["CMD", "/garage", "--config", "/etc/garage.toml", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  garage-init:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/garage-init.Dockerfile
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET}
+      GARAGE_RPC_HOST: garage:3901
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      S3_BUCKET: ${S3_BUCKET}
+    networks:
+      - storage
+    volumes:
+      - ./infrastructure/garage/garage.toml:/etc/garage.toml:ro
+    depends_on:
+      garage:
+        condition: service_healthy
+    # One-shot: assigns the cluster layout, imports the access key and creates
+    # the bucket. Idempotent, so re-running `up` costs nothing.
+    restart: "no"
+
+networks:
+  # Public surface: the browser and anything proxying to it.
+  frontend:
+  # Application tier: API, dispatcher and their datastores.
+  application:
+  # Where execution infrastructure lives. The local sandbox is deliberately
+  # not on it — it has no network at all.
+  execution:
+  # Object storage, separate so only the services that hold S3 credentials
+  # can reach Garage.
+  storage:
+
+volumes:
+  postgres-data:
+  garage-meta:
+  garage-data:
+  # The dispatcher <-> sandbox job channel (ADR-0006). Both containers run as
+  # uid 10001 so they can share it.
+  spool:

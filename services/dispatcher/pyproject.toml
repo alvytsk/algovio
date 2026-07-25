@@ -1,0 +1,26 @@
+[project]
+name = "algovio-dispatcher"
+version = "0.1.0"
+description = "Algovio outbox relay and execution worker"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    # The dispatcher is a second entrypoint into the same modular monolith: it
+    # reuses the API's models, settings and database session factory rather
+    # than maintaining a second copy of the schema. See ADR-0001.
+    "algovio-api",
+    "algovio-contracts",
+    "algovio-local-runner",
+    "celery[redis]>=5.4",
+]
+
+[tool.uv.sources]
+algovio-api = { workspace = true }
+algovio-contracts = { workspace = true }
+algovio-local-runner = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["dispatcher"]

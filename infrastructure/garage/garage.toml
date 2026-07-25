@@ -1,0 +1,27 @@
+# Garage — S3-compatible object storage for local development.
+#
+# Single node, single replica: enough for one developer's machine and nothing
+# more. A real deployment runs at least three nodes with replication_factor 3.
+#
+# Secrets are intentionally absent from this file. Garage reads them from the
+# environment (GARAGE_RPC_SECRET, GARAGE_ADMIN_TOKEN, GARAGE_METRICS_TOKEN),
+# which Docker Compose supplies from .env.
+
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+
+replication_factor = 1
+
+rpc_bind_addr = "[::]:3901"
+# How other nodes — and the `garage` CLI in the init container — reach this
+# node. `garage` is the Docker Compose service name.
+rpc_public_addr = "garage:3901"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+root_domain = ".s3.garage.localhost"
+
+[admin]
+api_bind_addr = "[::]:3903"

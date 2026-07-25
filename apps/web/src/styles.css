@@ -1,0 +1,122 @@
+@import "@fontsource-variable/space-grotesk";
+@import "@fontsource-variable/jetbrains-mono";
+@import "tailwindcss";
+
+/*
+ * Algovio — "instrument panel".
+ *
+ * The interface is a tool you keep open for an hour at a time, so it reads as
+ * lab equipment rather than a marketing page: graphite surfaces, a single
+ * solder-gold accent, monospace for anything the machine produced (verdicts,
+ * timings, code) and a grotesk for anything a human wrote.
+ */
+
+@theme {
+  --font-display: "Space Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Space Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  /* Graphite: one neutral ramp, cool enough to make the gold read as warm. */
+  --color-graphite-950: #08090c;
+  --color-graphite-900: #0c0e13;
+  --color-graphite-850: #11141a;
+  --color-graphite-800: #171b22;
+  --color-graphite-700: #222833;
+  --color-graphite-600: #333c4a;
+  --color-graphite-500: #4d5768;
+  --color-graphite-400: #6b7688;
+  --color-graphite-300: #98a2b3;
+  --color-graphite-200: #c6ccd8;
+  --color-graphite-100: #e6e9ef;
+
+  /* Solder gold: the only brand colour. Used for focus, active state and the
+     one thing on screen that matters most. */
+  --color-solder-500: #f0b429;
+  --color-solder-400: #f6c453;
+  --color-solder-600: #c8901a;
+
+  /* Verdict semantics — deliberately distinct from the brand accent so that
+     "this is important" never gets confused with "this passed". */
+  --color-pass-400: #4ade80;
+  --color-pass-600: #16653d;
+  --color-fail-400: #fb7185;
+  --color-fail-600: #9f1239;
+  --color-warn-400: #fbbf24;
+  --color-warn-600: #92400e;
+  --color-info-400: #7dd3fc;
+  --color-info-600: #075985;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background-color: var(--color-graphite-950);
+    color: var(--color-graphite-100);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "ss01", "cv01";
+  }
+
+  /* Numbers in results tables must line up between rows. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--color-solder-500) 35%, transparent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-solder-500);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--color-graphite-700);
+    border-radius: 999px;
+    border: 2px solid var(--color-graphite-950);
+  }
+}
+
+@layer components {
+  /*
+   * The gutter rail: a hairline column of monospace markers down the left of
+   * every page, echoing an editor's line-number gutter. It is the one thing
+   * you would recognise in a screenshot with the logo cropped out.
+   */
+  .rail {
+    border-right: 1px solid var(--color-graphite-800);
+    background-image: repeating-linear-gradient(
+      to bottom,
+      var(--color-graphite-800) 0 1px,
+      transparent 1px 24px
+    );
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: honouring the OS setting must beat every component style */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: honouring the OS setting must beat every component style */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: honouring the OS setting must beat every component style */
+    transition-duration: 0.01ms !important;
+  }
+}
