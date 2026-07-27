@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -10,12 +11,24 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from algovio_contracts import ExecutionMode, TestBundle, TestCase
-from algovio_problem_schema.schema import ProblemManifest
+from algovio_contracts import ExecutionLimits, ExecutionMode, Language, TestBundle, TestCase
+from algovio_problem_schema.schema import NODE_MIN_MEMORY_BYTES, ProblemManifest, SolutionManifest
 
 
 class ProblemContentError(RuntimeError):
     """Raised when a problem directory is missing files or fails validation."""
+
+
+@dataclass(frozen=True, slots=True)
+class LoadedSolution:
+    """One language of a problem, read into memory."""
+
+    language: Language
+    manifest: SolutionManifest
+    starter_code: str
+    reference_code: str
+    limits: ExecutionLimits
+    """The problem's baseline limits with this solution's override applied."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,8 +38,7 @@ class LoadedProblem:
     directory: Path
     manifest: ProblemManifest
     statement: str
-    starter_code: str
-    reference_code: str
+    solutions: Mapping[Language, LoadedSolution]
     public_bundle: TestBundle
     hidden_bundle: TestBundle
 
@@ -47,43 +59,76 @@ def load_problem(directory: Path) -> LoadedProblem:
     """Read ``directory`` as an Algovio problem.
 
     Raises :class:`ProblemContentError` with an actionable message for any
-    missing file or schema violation — content errors should be obvious to the
-    person authoring the problem, not surface later as a runtime failure.
+    missing file or schema violation.
     """
     manifest = _read_manifest(directory / "problem.yaml")
     files = manifest.files
-
-    statement = _read_text(directory / files.statement, "statement")
-    starter_code = _read_text(directory / files.starter, "starter code")
-    reference_code = _read_text(directory / files.reference, "reference solution")
-
-    public_cases = _read_cases(directory / files.public_tests, hidden=False)
-    hidden_cases = _read_cases(directory / files.hidden_tests, hidden=True)
 
     if manifest.slug != directory.name:
         raise ProblemContentError(
             f"{directory}: slug '{manifest.slug}' does not match directory name '{directory.name}'"
         )
 
+    statement = _read_text(directory / files.statement, "statement")
+    public_cases = _read_cases(directory / files.public_tests, hidden=False)
+    hidden_cases = _read_cases(directory / files.hidden_tests, hidden=True)
+
+    solutions = {
+        language: _load_solution(
+            directory, manifest, language, solution, public_cases + hidden_cases
+        )
+        for language, solution in manifest.solutions.items()
+    }
+
     return LoadedProblem(
         directory=directory,
         manifest=manifest,
         statement=statement,
-        starter_code=starter_code,
-        reference_code=reference_code,
+        solutions=solutions,
         public_bundle=_build_bundle(manifest, public_cases),
         hidden_bundle=_build_bundle(manifest, hidden_cases),
     )
 
 
-def _build_bundle(manifest: ProblemManifest, cases: tuple[TestCase, ...]) -> TestBundle:
-    return TestBundle(
-        bundle_version=1,
-        harness_version=manifest.harness,
-        entrypoint=manifest.entrypoint,
-        checker=manifest.checker,
-        cases=cases,
+def _load_solution(
+    directory: Path,
+    manifest: ProblemManifest,
+    language: Language,
+    solution: SolutionManifest,
+    cases: tuple[TestCase, ...],
+) -> LoadedSolution:
+    params = solution.entrypoint.params
+    if len(set(params)) != len(params):
+        raise ProblemContentError(
+            f"{directory}: {language} entrypoint has duplicate params: {list(params)}"
+        )
+    for case in cases:
+        if set(params) != set(case.args):
+            raise ProblemContentError(
+                f"{directory}: {language} entrypoint params {list(params)} do not match "
+                f"the arguments of case '{case.id}': {sorted(case.args)}"
+            )
+
+    limits = solution.limits.merge_onto(manifest.limits) if solution.limits else manifest.limits
+    if solution.runtime.startswith("node-") and limits.memory_bytes < NODE_MIN_MEMORY_BYTES:
+        raise ProblemContentError(
+            f"{directory}: {language} needs at least {NODE_MIN_MEMORY_BYTES} bytes "
+            f"({NODE_MIN_MEMORY_BYTES // 1024 // 1024} MiB) of memory, got {limits.memory_bytes}. "
+            f"Below this V8 cannot reserve its address space and the process hangs. "
+            f"Set solutions.{language}.limits.memory_bytes."
+        )
+
+    return LoadedSolution(
+        language=language,
+        manifest=solution,
+        starter_code=_read_text(directory / solution.starter, f"{language} starter code"),
+        reference_code=_read_text(directory / solution.reference, f"{language} reference solution"),
+        limits=limits,
     )
+
+
+def _build_bundle(manifest: ProblemManifest, cases: tuple[TestCase, ...]) -> TestBundle:
+    return TestBundle(bundle_version=2, checker=manifest.checker, cases=cases)
 
 
 def _read_manifest(path: Path) -> ProblemManifest:
