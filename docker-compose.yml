@@ -149,7 +149,10 @@ services:
     tmpfs:
       # The only writable path besides the spool. Executions are unpacked
       # here and the directory is deleted after each run.
-      - /workspace:rw,noexec,nosuid,nodev,size=64m,mode=1700
+      # uid/gid must match `user:` above: a tmpfs is owned by root unless told
+      # otherwise, and `mode=1700` then locks out the very user that has to
+      # create the per-execution workspaces in it.
+      - /workspace:rw,noexec,nosuid,nodev,size=64m,mode=1700,uid=10001,gid=10001
     volumes:
       - spool:/spool
     environment:
