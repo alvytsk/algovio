@@ -31,14 +31,6 @@ class _ManifestModel(BaseModel):
 
 PROBLEM_SCHEMA_VERSION: Final = 2
 
-NODE_MIN_MEMORY_BYTES: Final = 192 * 1024 * 1024
-"""Smallest memory budget a Node runtime can be given.
-
-Below this, V8 cannot reserve its address space and the process hangs rather
-than failing — see the design spec's Evidence section. Enforced at load time
-so the failure is an authoring error, not a mystery timeout.
-"""
-
 
 class ProblemFiles(_ManifestModel):
     """Sibling files shared by every language, relative to ``problem.yaml``."""

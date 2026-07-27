@@ -151,6 +151,57 @@ def test_rejects_a_node_budget_below_the_minimum(tmp_path: Path) -> None:
         load_problem(directory)
 
 
+def test_rejects_an_unknown_runtime(tmp_path: Path) -> None:
+    manifest = json.loads(json.dumps(MANIFEST))
+    manifest["solutions"]["typescript"] = {
+        "runtime": "bun-1-v1",
+        "harness": "typescript-function-v1",
+        "entrypoint": {"class": "Solution", "method": "solve", "params": ["a", "b"]},
+        "signature": "solve(a: number, b: number): number",
+        "starter": "starter.ts",
+        "reference": "reference.ts",
+    }
+    directory = write_problem(
+        tmp_path,
+        manifest,
+        extra_files={
+            "starter.ts": "class Solution { solve(a: number, b: number): number { return 0; } }",
+            "reference.ts": (
+                "class Solution { solve(a: number, b: number): number { return a + b; } }"
+            ),
+        },
+    )
+    with pytest.raises(ProblemContentError, match="bun-1-v1"):
+        load_problem(directory)
+
+
+def test_rejects_a_runtime_id_that_merely_resembles_node(tmp_path: Path) -> None:
+    """A near-miss like ``node24-v1`` must not silently bypass the memory floor
+    the way a ``startswith("node-")`` check would."""
+    manifest = json.loads(json.dumps(MANIFEST))
+    manifest["limits"]["memory_bytes"] = 134_217_728
+    manifest["solutions"]["typescript"] = {
+        "runtime": "node24-v1",
+        "harness": "typescript-function-v1",
+        "entrypoint": {"class": "Solution", "method": "solve", "params": ["a", "b"]},
+        "signature": "solve(a: number, b: number): number",
+        "starter": "starter.ts",
+        "reference": "reference.ts",
+    }
+    directory = write_problem(
+        tmp_path,
+        manifest,
+        extra_files={
+            "starter.ts": "class Solution { solve(a: number, b: number): number { return 0; } }",
+            "reference.ts": (
+                "class Solution { solve(a: number, b: number): number { return a + b; } }"
+            ),
+        },
+    )
+    with pytest.raises(ProblemContentError, match="node24-v1"):
+        load_problem(directory)
+
+
 def test_rejects_schema_version_one(tmp_path: Path) -> None:
     manifest = json.loads(json.dumps(MANIFEST))
     manifest["schema_version"] = 1

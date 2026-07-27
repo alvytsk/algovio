@@ -11,8 +11,15 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from algovio_contracts import ExecutionLimits, ExecutionMode, Language, TestBundle, TestCase
-from algovio_problem_schema.schema import NODE_MIN_MEMORY_BYTES, ProblemManifest, SolutionManifest
+from algovio_contracts import (
+    RUNTIME_MIN_MEMORY_BYTES,
+    ExecutionLimits,
+    ExecutionMode,
+    Language,
+    TestBundle,
+    TestCase,
+)
+from algovio_problem_schema.schema import ProblemManifest, SolutionManifest
 
 
 class ProblemContentError(RuntimeError):
@@ -110,10 +117,16 @@ def _load_solution(
             )
 
     limits = solution.limits.merge_onto(manifest.limits) if solution.limits else manifest.limits
-    if solution.runtime.startswith("node-") and limits.memory_bytes < NODE_MIN_MEMORY_BYTES:
+    floor = RUNTIME_MIN_MEMORY_BYTES.get(solution.runtime)
+    if floor is None:
         raise ProblemContentError(
-            f"{directory}: {language} needs at least {NODE_MIN_MEMORY_BYTES} bytes "
-            f"({NODE_MIN_MEMORY_BYTES // 1024 // 1024} MiB) of memory, got {limits.memory_bytes}. "
+            f"{directory}: {language} declares unknown runtime '{solution.runtime}'. "
+            f"Known runtimes: {sorted(RUNTIME_MIN_MEMORY_BYTES)}"
+        )
+    if limits.memory_bytes < floor:
+        raise ProblemContentError(
+            f"{directory}: {language} needs at least {floor} bytes "
+            f"({floor // 1024 // 1024} MiB) of memory, got {limits.memory_bytes}. "
             f"Below this V8 cannot reserve its address space and the process hangs. "
             f"Set solutions.{language}.limits.memory_bytes."
         )

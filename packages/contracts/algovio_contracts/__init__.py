@@ -32,6 +32,7 @@ from algovio_contracts.execution import (
     TestCaseResult,
 )
 from algovio_contracts.problems import ProblemDetail, ProblemSummary, WorkedExample
+from algovio_contracts.runtimes import RUNTIME_MIN_MEMORY_BYTES
 from algovio_contracts.sandbox import SandboxBackend
 from algovio_contracts.sse import SseEvent
 from algovio_contracts.state import (
@@ -58,6 +59,7 @@ __all__ = [
     "EXECUTION_CONTRACT_VERSION",
     "HARNESS_PYTHON_FUNCTION_V1",
     "HARNESS_TYPESCRIPT_FUNCTION_V1",
+    "RUNTIME_MIN_MEMORY_BYTES",
     "RUNTIME_NODE_24_V1",
     "RUNTIME_PYTHON_313_V1",
     "STATUS_TO_SSE_EVENT",
