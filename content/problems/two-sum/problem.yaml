@@ -1,9 +1,9 @@
-schema_version: 1
+schema_version: 2
 slug: two-sum
 title: Two Sum
 difficulty: easy
 status: published
-version: 1
+version: 2
 
 patterns:
   - hash-map-lookup
@@ -12,15 +12,7 @@ topics:
   - array
   - hash-table
 
-language: python
-runtime: python-3.13-v1
-harness: python-function-v1
 checker: two_sum_indices
-
-entrypoint:
-  class: Solution
-  method: two_sum
-signature: "def two_sum(self, nums: list[int], target: int) -> list[int]"
 
 limits:
   cpu_time_ms: 1000
@@ -28,6 +20,33 @@ limits:
   memory_bytes: 134217728
   output_bytes: 65536
   processes: 16
+
+solutions:
+  python:
+    runtime: python-3.13-v1
+    harness: python-function-v1
+    entrypoint:
+      class: Solution
+      method: two_sum
+      params: [nums, target]
+    signature: "def two_sum(self, nums: list[int], target: int) -> list[int]"
+    starter: starter.py
+    reference: reference.py
+
+  typescript:
+    runtime: node-24-v1
+    harness: typescript-function-v1
+    entrypoint:
+      class: Solution
+      method: twoSum
+      params: [nums, target]
+    signature: "twoSum(nums: number[], target: number): number[]"
+    starter: starter.ts
+    reference: reference.ts
+    limits:
+      # Node's floor is ~40MiB RSS before user data. The 128MiB baseline is
+      # below NODE_MIN_MEMORY_BYTES and would be rejected at load time.
+      memory_bytes: 268435456
 
 examples:
   - input: "nums = [2, 7, 11, 15], target = 9"
@@ -49,7 +68,5 @@ constraints:
 
 files:
   statement: statement.md
-  starter: starter.py
-  reference: reference.py
   public_tests: tests.public.json
   hidden_tests: tests.hidden.json
