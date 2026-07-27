@@ -29,3 +29,22 @@ def test_typescript_starter_has_no_default_or_rest_parameters() -> None:
     starter = load_problem(TWO_SUM).solutions[Language.TYPESCRIPT].starter_code
     assert "..." not in starter
     assert "=" not in starter.split("twoSum(")[1].split(")")[0]
+
+
+def test_typescript_sources_are_evaluable_as_scripts() -> None:
+    """The harness evaluates solutions with vm.Script, which is script context.
+
+    `export` is module-only syntax and is a hard SyntaxError there, so it must
+    never appear in authored TypeScript content.
+    """
+    loaded = load_problem(TWO_SUM)
+    solution = loaded.solutions[Language.TYPESCRIPT]
+    for source in (solution.starter_code, solution.reference_code):
+        assert "export " not in source
+        assert "import " not in source
+
+
+def test_typescript_starter_parameters_match_the_declared_signature() -> None:
+    """A user sees the signature line and the starter side by side."""
+    solution = load_problem(TWO_SUM).solutions[Language.TYPESCRIPT]
+    assert "twoSum(nums: number[], target: number)" in solution.starter_code

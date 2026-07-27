@@ -1,4 +1,4 @@
-export class Solution {
+class Solution {
   twoSum(nums: number[], target: number): number[] {
     const seen = new Map<number, number>();
     for (let i = 0; i < nums.length; i++) {
