@@ -32,7 +32,10 @@ services:
     networks:
       - frontend
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--spider", "http://localhost:3000/"]
+      # 127.0.0.1, not `localhost`: nginx listens on IPv4 only (`listen 3000`),
+      # while `localhost` resolves to ::1 first inside the container and BusyBox
+      # wget does not fall back to the next address.
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:3000/"]
       interval: 10s
       timeout: 3s
       retries: 5
