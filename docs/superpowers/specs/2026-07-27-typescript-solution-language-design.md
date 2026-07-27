@@ -806,9 +806,9 @@ Docker was unavailable in this environment. `stripTypeScriptTypes` landed in Nod
 it, but it is an experimental API whose *output may vary across Node versions*. Confirm on the
 pinned image before implementing the harness, and keep the exact build and checksum pinned.
 
-**R2 — `erasableSyntaxOnly` availability.** Requires TypeScript 5.8+ in Monaco's bundle. Verify
-early: if the pinned Monaco predates it, the resolution is a Monaco upgrade, which is a scoped task
-rather than an accepted degradation (see S4). This is a prerequisite, not a fallback.
+**R2 — `erasableSyntaxOnly` availability. RESOLVED.** The pinned `monaco-editor@0.56.0` bundles
+TypeScript 5.9.3, and `erasableSyntaxOnly` is present in the shipped `ts.worker`. No Monaco upgrade
+is required.
 
 **R3 — Approximate Node memory enforcement.** V8 old-space is not RSS. Accepted for the local
 sandbox with the cgroup as backstop; an exact boundary is a Firecracker deliverable.
