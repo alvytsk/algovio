@@ -2,7 +2,7 @@
 
 This package is the single source of truth for the data shapes exchanged
 between the API, the dispatcher and the sandbox backends. The wire format is
-versioned as ``execution-contract/v1`` (see :data:`EXECUTION_CONTRACT_VERSION`).
+versioned as ``execution-contract/v2`` (see :data:`EXECUTION_CONTRACT_VERSION`).
 
 Anything that crosses a process boundary lives here. Anything that is internal
 to one service does not.
@@ -23,6 +23,7 @@ from algovio_contracts.execution import (
     CheckerId,
     EntrypointSpec,
     ExecutionLimits,
+    ExecutionLimitsOverride,
     ExecutionManifest,
     ExecutionRequest,
     ExecutionResult,
@@ -48,12 +49,16 @@ from algovio_contracts.submissions import (
 from algovio_contracts.version import (
     EXECUTION_CONTRACT_VERSION,
     HARNESS_PYTHON_FUNCTION_V1,
+    HARNESS_TYPESCRIPT_FUNCTION_V1,
+    RUNTIME_NODE_24_V1,
     RUNTIME_PYTHON_313_V1,
 )
 
 __all__ = [
     "EXECUTION_CONTRACT_VERSION",
     "HARNESS_PYTHON_FUNCTION_V1",
+    "HARNESS_TYPESCRIPT_FUNCTION_V1",
+    "RUNTIME_NODE_24_V1",
     "RUNTIME_PYTHON_313_V1",
     "STATUS_TO_SSE_EVENT",
     "TERMINAL_EXECUTION_STATUSES",
@@ -62,6 +67,7 @@ __all__ = [
     "Difficulty",
     "EntrypointSpec",
     "ExecutionLimits",
+    "ExecutionLimitsOverride",
     "ExecutionManifest",
     "ExecutionMode",
     "ExecutionRequest",

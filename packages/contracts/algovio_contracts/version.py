@@ -11,11 +11,11 @@ was built against the previous version.
 
 from typing import Final
 
-EXECUTION_CONTRACT_VERSION: Final = "execution-contract/v1"
+EXECUTION_CONTRACT_VERSION: Final = "execution-contract/v2"
 """Version of the dispatcher <-> sandbox job/result contract."""
 
 HARNESS_PYTHON_FUNCTION_V1: Final = "python-function-v1"
-"""Identifier of the Python "call a method on Solution" test harness."""
+HARNESS_TYPESCRIPT_FUNCTION_V1: Final = "typescript-function-v1"
 
 RUNTIME_PYTHON_313_V1: Final = "python-3.13-v1"
-"""Identifier of the pinned Python 3.13 runtime image. Never use ``latest``."""
+RUNTIME_NODE_24_V1: Final = "node-24-v1"
