@@ -39,8 +39,9 @@ Plain JavaScript is valid TypeScript, so a user who wants to write untyped JS do
 editor with the same starter. This avoids a second `Language` member whose only effect would be to
 double the per-problem authoring burden — a cost every future problem would pay forever.
 
-**Consequence.** Type stripping does not typecheck. A type error is a runtime error, not a
-compilation error. See D5 for where type errors surface instead.
+**Consequence.** Type stripping does not typecheck — type errors are simply *ignored* at execution
+time. Such code may run correctly, fail at runtime, or return a wrong answer; there is no verdict
+that corresponds to "your types were wrong". See D5 for where type errors surface instead.
 
 ### D2 — TypeScript mirrors Python's `Solution` class, invoked positionally
 
@@ -48,9 +49,11 @@ The TypeScript entrypoint keeps the `Solution` class shape rather than adopting 
 function. `EntrypointSpec` gains an ordered `params` tuple so an unordered `args` dict can be
 turned into a positional call.
 
-This keeps one `EntrypointSpec` shape serving both languages, which is what lets a single test
-bundle serve both. The alternative — a per-language discriminated entrypoint — would make the
-bundle language-dependent and double it per problem.
+This keeps one `EntrypointSpec` shape serving both languages, so the manifest carries a single
+entrypoint type rather than a discriminated union. Bundle language-independence itself comes from
+moving entrypoint data *out of the bundle and into the manifest* (S1), not from the shape being
+shared; a per-language discriminated entrypoint would still have worked, at the cost of a
+discriminator every consumer must handle.
 
 ### D3 — Node lives in the existing sandbox container
 
@@ -221,8 +224,12 @@ bundle to serve every language of a problem version.
 `TestCase.args`'s docstring must stop describing the values as keyword arguments; they are named
 arguments, bound positionally or by keyword depending on the harness.
 
-The TypeScript contract mirror in `packages/contracts/src/enums.ts` adds `'typescript'` to
-`languageSchema`, and `packages/contracts/src/problems.ts` mirrors the response changes in S2.
+**TypeScript contract mirror.** Three files, not one:
+
+- `packages/contracts/src/enums.ts` — `'typescript'` added to `languageSchema`;
+- `packages/contracts/src/execution.ts:34` — `EXECUTION_CONTRACT_VERSION` is still
+  `'execution-contract/v1'` and must move to `v2` in lockstep with the Python constant;
+- `packages/contracts/src/problems.ts` — mirrors the response changes in S2.
 
 **Executor payload.** The harness payload is built as `{sourceCode, testBundle, limits}` and gains
 an `entrypoint` key taken from the manifest. Both harnesses read `payload["entrypoint"]` rather
@@ -230,8 +237,10 @@ than `bundle["entrypoint"]`.
 
 ### `problem.yaml` v2
 
-`schema_version` becomes `2`. Per-language configuration moves under `solutions:`; `checker`,
-`limits`, `examples` and `constraints` remain top-level because they are language-agnostic.
+`schema_version` becomes `Literal[2]` on `ProblemManifest` — enforced, not merely defaulted, so a
+future schema version cannot be accidentally accepted by a loader that predates it. Per-language
+configuration moves under `solutions:`; `checker`, `limits`, `examples` and `constraints` remain
+top-level because they are language-agnostic.
 
 ```yaml
 schema_version: 2
@@ -357,13 +366,36 @@ A data migration, not a reset: v1 rows must survive for historical submissions.
 3. Drop the five columns from `problem_versions`.
 
 **Down.**
-1. Re-add the five columns as nullable.
-2. Backfill strictly from each version's `python` row.
-3. **Abort with a clear error if any version has no Python row.** A TypeScript-only v2 version
+1. **Abort if any `submissions` row has `language = 'typescript'`.** See the rollback policy below.
+2. Re-add the five columns as nullable.
+3. Backfill strictly from each version's `python` row.
+4. **Abort with a clear error if any version has no Python row.** A TypeScript-only v2 version
    cannot be represented losslessly in the v1 schema; silently picking its first solution would be
    worse than refusing.
-4. Set the columns non-null.
-5. Drop the child table.
+5. Set the columns non-null.
+6. Drop the child table.
+
+**Rollback policy: the downgrade is supported only before the first TypeScript submission.**
+
+Reversing the schema is not by itself an application rollback. Once v2 has taken traffic, v1 code
+cannot run against the downgraded database for two independent reasons:
+
+- v1's `Language` enum knows only `python`, so it cannot deserialise a `submissions` row with
+  `language = 'typescript'`;
+- `Problem.current_version_id` still points at a v2 problem version whose bundle in object storage
+  is v2-shaped, which the v1 harness cannot consume.
+
+The step-1 abort makes the first condition an explicit, early failure instead of a deserialisation
+error at runtime. The second is not fixable by a migration at all: a genuine rollback must also run
+the **v1 seed artifact** to repoint each problem's `current_version_id` at its retained v1 version
+and v1 bundle.
+
+So there are exactly two supported paths, and the plan must pick one per deployment:
+
+- **Rollback before any TypeScript submission** — run the downgrade, then the v1 seed artifact to
+  repoint current versions. This is the expected path for a failed cutover.
+- **Rollback after TypeScript traffic exists** — requires a compatibility release that understands
+  both shapes. Not delivered by this design; if it is needed, it is its own piece of work.
 
 Migrated rows carry `entrypoint.params = []`, which is harmless: the Python harness invokes with
 keyword arguments. The loader requires `params` for all `schema_version: 2` content, so the empty
@@ -371,9 +403,19 @@ case only ever exists on migrated historical rows.
 
 ### Seeding
 
-**Solution configuration is part of the immutable version snapshot.** Runtime, harness, entrypoint,
-signature, starter, limits and the set of supported languages are all execution-affecting. Seeding
-therefore:
+**The whole version is an immutable snapshot**, not just its solution rows. Everything below is
+execution-affecting and therefore covered by the comparison:
+
+- the baseline `limits` and `checker` on `ProblemVersion`;
+- both bundle **contents** and their **refs**;
+- `public_test_count`;
+- the exact set of solution languages, and every field of every solution row.
+
+**All comparisons complete before any object upload or database mutation.** A partially applied
+change that then hits a conflict would leave a version snapshot that is neither the old one nor the
+new one — the failure mode the immutability rule exists to prevent.
+
+Seeding therefore:
 
 - no-ops when the loaded snapshot is identical to the stored one;
 - **refuses** any changed, added or removed solution for an existing `ProblemVersion`, directing the
@@ -406,7 +448,7 @@ class ProblemSolution(ContractModel):
 
 class ProblemSummary(ContractModel):
     ...
-    languages: tuple[Language, ...] = ()   # real, not a hardcoded default
+    languages: tuple[Language, ...]   # required — no default, in Pydantic and Zod alike
 
 class ProblemDetail(ProblemSummary):
     ...
@@ -416,6 +458,11 @@ class ProblemDetail(ProblemSummary):
 
 `languages` and `solutions` are derived from the same loaded rows so the duplicated information
 cannot drift.
+
+`languages` carries **no default** in either Pydantic or Zod. A default would silently mask a
+backend that forgot to populate it — the same class of bug as the old hardcoded `["python"]`. A
+problem with no published version may explicitly serialise an empty tuple; that is a real state,
+distinct from an omitted field.
 
 `GET /api/v1/problems` gains an optional `?language=` parameter backed by an `EXISTS` filter in
 `ProblemRepository` — exposing `languages` alone does not make the endpoint filterable, and the
@@ -568,8 +615,25 @@ Also:
 Three checkers gain a second implementation, which is a drift risk. The mitigation is a shared
 conformance fixture, `packages/contracts/checker-conformance.json` — a list of
 `{checker, args, expected, actual, shouldPass}` — executed by **both** harness test suites through
-the real harness entrypoint, not a separately importable copy of the checker code. Cases are
-batched per `(checker, language)` into a single bundle to keep it one process spawn.
+the real harness entrypoint, not a separately importable copy of the checker code.
+
+**Batching must respect the harness's short-circuit.** The harness returns on the first failing
+case (`python_function_v1.py`: `if not passed: return finish(VERDICT_WRONG_ANSWER, cases)`), and
+the TypeScript harness mirrors that behaviour. Batching every fixture row into one bundle would
+therefore leave every `shouldPass: false` row after the first one entirely untested — the run would
+stop before reaching them, and the assertion would still pass.
+
+The rule is:
+
+- **Positive cases** (`shouldPass: true`) are batched per `(checker, language)` into a single
+  bundle. They do not short-circuit, so one spawn covers all of them and the expected result is
+  `ACCEPTED` with `tests_passed == tests_total`.
+- **Negative cases** (`shouldPass: false`) run **one per bundle**, each asserting
+  `WRONG_ANSWER` and that the single reported case carries the expected failure. One spawn each.
+
+The alternative — a dedicated non-short-circuiting conformance driver — would batch negatives too,
+but at the cost of testing a code path that is not the one production uses. The extra spawns are
+cheap (~60 ms each) and buy fidelity to the real entrypoint.
 
 Two divergences are documented rather than papered over: Python's arbitrary-precision integers
 versus JavaScript doubles beyond 2^53, and Python's `int`/`float` distinction which JavaScript
@@ -584,6 +648,12 @@ the `node` binary** — no npm, no corepack. The harness has no dependencies, so
 
 The binary is large: ~123 MB extracted (the ~50 MB figure often quoted is the compressed tarball).
 Dropping npm and corepack is what keeps this to one file rather than a full Node distribution.
+
+**Architecture.** Node tarballs and their checksums are architecture-specific, so a single pinned
+URL would hand an ARM developer either a build failure or the wrong binary. The Dockerfile selects
+per-`TARGETARCH` artifacts and checksums for `amd64` and `arm64`, and fails explicitly on any other
+value. (The narrower alternative — declaring the sandbox image amd64-only — is viable but would
+break Apple Silicon and ARM Linux developers, so it is not chosen.)
 
 Node is installed in the **`base`** stage so both `test` and `runtime` have it. Content validation
 runs in the `test` target, which already copies the repository and installs pytest; the `runtime`
@@ -607,13 +677,20 @@ pending result.
 Mutating one model's `value` and language instead would leak undo history across languages — Ctrl-Z
 after switching could restore Python source into the TypeScript editor.
 
-**Monaco options.** `erasableSyntaxOnly` (TypeScript 5.8, added for Node-style stripping) is the
-option that actually aligns the editor with the runtime, rejecting enums and parameter properties
-that `strict`/`target`/`noEmit` happily accept; plus `verbatimModuleSyntax`. If Monaco's bundled
-TypeScript predates 5.8, `erasableSyntaxOnly` is unavailable and the misalignment is documented
-instead. With `lib: ["ES2023"]` alone Monaco does not know `console`, so a small custom declaration
-for the bounded console is added rather than pulling in the full DOM library, which would advertise
-APIs the vm context does not provide.
+**Monaco options.** `erasableSyntaxOnly` (TypeScript 5.8, added specifically for Node-style
+stripping) is the option that actually aligns the editor with the runtime, rejecting the enums and
+parameter properties that `strict`/`target`/`noEmit` happily accept but that
+`stripTypeScriptTypes` refuses. Plus `verbatimModuleSyntax`.
+
+**This is a requirement, not a nice-to-have.** D5 makes the editor the *only* place a user learns
+that a construct is non-erasable — without it they discover it as a `COMPILATION_ERROR` at submit
+time, which is exactly the feedback loop D5 exists to avoid. Monaco must therefore bundle
+TypeScript 5.8+; if the pinned version predates it, **upgrade Monaco** rather than documenting the
+gap.
+
+With `lib: ["ES2023"]` alone Monaco does not know `console`, so a small custom declaration for the
+bounded console is added rather than pulling in the full DOM library, which would advertise APIs
+the vm context does not provide.
 
 **Draft storage.** `editor-store.ts` keys drafts by `slug`, which would hand a user their Python
 draft when they switch to TypeScript. The key becomes `${slug}:${language}`, with zustand `persist`
@@ -649,11 +726,20 @@ where the defect exists today.
 
 - every problem × language reference solution executed through its declared runtime and harness
   against **both** bundles, asserting `ACCEPTED` and `tests_passed == tests_total`;
-- a structural check that `entrypoint.params` matches the starter's actual parameters. For Python
-  this is exact, via `ast`. For TypeScript, `Function.length` validates **arity only** — not names,
-  not order, and it is distorted by default and rest parameters — so either a small lexer over the
-  stripped method declaration or a real TypeScript AST is used, or the guarantee is narrowed to
-  arity and documented as such.
+- a structural check of the starter against `entrypoint.params`, which differs by language because
+  the invocation differs:
+
+  **Python — exact names, via `ast`.** The Python harness invokes with keyword arguments, so the
+  method's parameter names must equal `params` exactly (ignoring `self`). Anything less would let a
+  renamed parameter fail at execution instead of at authoring time.
+
+  **TypeScript — arity only, via `Function.length` on the stripped class.** Invocation is
+  positional, so starter parameter *names* are free and need not match the test argument keys; only
+  the count is load-bearing. To keep `Function.length` trustworthy, **authored TypeScript starters
+  may not use default or rest parameters** — both distort it — and content validation rejects them.
+
+  This deliberately avoids pulling a TypeScript parser or a hand-rolled lexer into content
+  validation to recover names that positional invocation never consults.
 
 Neither check validates the human-readable `signature` string against the starter; that remains
 unverified and is not claimed.
@@ -691,6 +777,12 @@ coordinated **offline cutover**, not a rolling deploy:
 Draining is required independently of the column drop: a v1 manifest has no `entrypoint`, and the
 v2 model rejects it at validation.
 
+**Rollback** is the reverse of steps 4–6, and is supported only before the first TypeScript
+submission — it requires running the downgrade *and* the v1 seed artifact to repoint problems at
+their retained v1 versions and bundles. See "Rollback policy" in S2 for why a later rollback needs
+a compatibility release instead. The cutover window is therefore also the window in which backing
+out is cheap.
+
 ## Documentation
 
 - **New ADR-0007**, multi-language execution: the `(runtime, harness)` registry, capability-based
@@ -700,6 +792,11 @@ v2 model rejects it at validation.
 - **`docs/execution-flow.md`**: the manifest now carries the entrypoint; the bundle is
   language-independent.
 - **README**: the "One language" limitation is removed; "One problem" is unchanged.
+- **`content/problems/README.md`** (the directory tree at line 6) and
+  **`packages/problem-schema/README.md`** (line 5): both document the v1 single-language layout
+  with `starter.py` / `reference.py` at the top level, which `solutions:` replaces.
+- **`packages/contracts/README.md`** (the Versioning section, line 12): records the execution
+  contract moving to v2 and the bundle to v2.
 - **ADR-0006 is untouched** — the payoff from keeping one container and one spool.
 
 ## Risks and open items
@@ -709,9 +806,9 @@ Docker was unavailable in this environment. `stripTypeScriptTypes` landed in Nod
 it, but it is an experimental API whose *output may vary across Node versions*. Confirm on the
 pinned image before implementing the harness, and keep the exact build and checksum pinned.
 
-**R2 — `erasableSyntaxOnly` availability.** Depends on the TypeScript version Monaco bundles.
-Verify during implementation; if unavailable, the editor/runtime misalignment is documented rather
-than silently accepted.
+**R2 — `erasableSyntaxOnly` availability.** Requires TypeScript 5.8+ in Monaco's bundle. Verify
+early: if the pinned Monaco predates it, the resolution is a Monaco upgrade, which is a scoped task
+rather than an accepted degradation (see S4). This is a prerequisite, not a fallback.
 
 **R3 — Approximate Node memory enforcement.** V8 old-space is not RSS. Accepted for the local
 sandbox with the cgroup as backstop; an exact boundary is a Firecracker deliverable.
