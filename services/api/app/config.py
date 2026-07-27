@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BeforeValidator, Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -23,7 +23,11 @@ def _split_csv(value: str | list[str]) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
-CsvList = Annotated[list[str], BeforeValidator(_split_csv)]
+# `NoDecode` is what makes the comma-separated form work. Without it
+# pydantic-settings JSON-decodes environment values for every complex type
+# before validation runs, so `API_CORS_ORIGINS=http://localhost:3000` fails to
+# parse and `_split_csv` is never reached.
+CsvList = Annotated[list[str], NoDecode, BeforeValidator(_split_csv)]
 
 
 class Settings(BaseSettings):

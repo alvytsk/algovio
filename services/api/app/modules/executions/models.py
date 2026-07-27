@@ -86,6 +86,12 @@ class ExecutionOutboxEvent(Base):
     execution_id: Mapped[UUID] = mapped_column(
         ForeignKey("executions.id", ondelete="CASCADE"), index=True
     )
+    execution: Mapped[Execution] = relationship(lazy="raise")
+    """Never loaded — declared so the unit of work knows the event depends on
+    its execution and inserts the two in that order. SQLAlchemy derives flush
+    ordering from relationships, not from `ForeignKey` columns, so without this
+    the event is written first and PostgreSQL rejects it."""
+
     event_type: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
 
