@@ -1,0 +1,148 @@
+[
+  {
+    "id": "exact-scalar",
+    "checker": "exact",
+    "args": { "a": 1 },
+    "expected": 3,
+    "actual": 3,
+    "shouldPass": true
+  },
+  {
+    "id": "exact-list",
+    "checker": "exact",
+    "args": { "a": 2 },
+    "expected": [1, 2],
+    "actual": [1, 2],
+    "shouldPass": true
+  },
+  {
+    "id": "exact-nested",
+    "checker": "exact",
+    "args": { "a": 3 },
+    "expected": [[1], [2]],
+    "actual": [[1], [2]],
+    "shouldPass": true
+  },
+  {
+    "id": "exact-empty",
+    "checker": "exact",
+    "args": { "a": 4 },
+    "expected": [],
+    "actual": [],
+    "shouldPass": true
+  },
+  {
+    "id": "exact-null",
+    "checker": "exact",
+    "args": { "a": 5 },
+    "expected": null,
+    "actual": null,
+    "shouldPass": true
+  },
+  {
+    "id": "exact-scalar-mismatch",
+    "checker": "exact",
+    "args": { "a": 6 },
+    "expected": 3,
+    "actual": 4,
+    "shouldPass": false
+  },
+  {
+    "id": "exact-list-order",
+    "checker": "exact",
+    "args": { "a": 7 },
+    "expected": [1, 2],
+    "actual": [2, 1],
+    "shouldPass": false
+  },
+
+  {
+    "id": "unordered-same",
+    "checker": "unordered",
+    "args": { "a": 1 },
+    "expected": [1, 2, 3],
+    "actual": [3, 1, 2],
+    "shouldPass": true
+  },
+  {
+    "id": "unordered-duplicates",
+    "checker": "unordered",
+    "args": { "a": 2 },
+    "expected": [1, 1, 2],
+    "actual": [1, 2, 1],
+    "shouldPass": true
+  },
+  {
+    "id": "unordered-missing",
+    "checker": "unordered",
+    "args": { "a": 3 },
+    "expected": [1, 2, 3],
+    "actual": [1, 2],
+    "shouldPass": false
+  },
+  {
+    "id": "unordered-not-a-list",
+    "checker": "unordered",
+    "args": { "a": 4 },
+    "expected": [1],
+    "actual": 1,
+    "shouldPass": false
+  },
+
+  {
+    "id": "two-sum-ok",
+    "checker": "two_sum_indices",
+    "args": { "nums": [2, 7, 11, 15], "target": 9 },
+    "expected": [0, 1],
+    "actual": [0, 1],
+    "shouldPass": true
+  },
+  {
+    "id": "two-sum-reversed",
+    "checker": "two_sum_indices",
+    "args": { "nums": [1, 8, 11, 15], "target": 9 },
+    "expected": [0, 1],
+    "actual": [1, 0],
+    "shouldPass": true
+  },
+  {
+    "id": "two-sum-alternative",
+    "checker": "two_sum_indices",
+    "args": { "nums": [3, 3], "target": 6 },
+    "expected": [0, 1],
+    "actual": [1, 0],
+    "shouldPass": true
+  },
+  {
+    "id": "two-sum-same-index",
+    "checker": "two_sum_indices",
+    "args": { "nums": [3, 2, 4], "target": 6 },
+    "expected": [1, 2],
+    "actual": [0, 0],
+    "shouldPass": false
+  },
+  {
+    "id": "two-sum-out-of-range",
+    "checker": "two_sum_indices",
+    "args": { "nums": [5, 2, 4], "target": 6 },
+    "expected": [1, 2],
+    "actual": [0, 9],
+    "shouldPass": false
+  },
+  {
+    "id": "two-sum-wrong-sum",
+    "checker": "two_sum_indices",
+    "args": { "nums": [6, 2, 4], "target": 6 },
+    "expected": [1, 2],
+    "actual": [0, 1],
+    "shouldPass": false
+  },
+  {
+    "id": "two-sum-wrong-arity",
+    "checker": "two_sum_indices",
+    "args": { "nums": [7, 2, 4], "target": 6 },
+    "expected": [1, 2],
+    "actual": [1],
+    "shouldPass": false
+  }
+]
