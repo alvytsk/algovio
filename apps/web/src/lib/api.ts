@@ -6,6 +6,7 @@
  * instead of silently rendering `undefined` three components deep.
  */
 import {
+  type Language,
   type ProblemDetail,
   type ProblemSummary,
   problemDetailSchema,
@@ -63,20 +64,24 @@ async function request<T>(
 }
 
 export const api = {
-  listProblems: () => request('/problems', problemSummarySchema.array()),
+  listProblems: (language?: Language) =>
+    request(
+      language ? `/problems?language=${language}` : '/problems',
+      problemSummarySchema.array(),
+    ),
 
   getProblem: (slug: string) => request(`/problems/${slug}`, problemDetailSchema),
 
-  run: (slug: string, sourceCode: string) =>
+  run: (slug: string, sourceCode: string, language: Language) =>
     request(`/problems/${slug}/run`, submissionAcceptedSchema, {
       method: 'POST',
-      json: { sourceCode },
+      json: { sourceCode, language },
     }),
 
-  submit: (slug: string, sourceCode: string) =>
+  submit: (slug: string, sourceCode: string, language: Language) =>
     request(`/problems/${slug}/submit`, submissionAcceptedSchema, {
       method: 'POST',
-      json: { sourceCode },
+      json: { sourceCode, language },
     }),
 
   getSubmission: (submissionId: string) =>
@@ -91,6 +96,7 @@ export function submissionEventsUrl(submissionId: string): string {
 }
 
 export type {
+  Language,
   ProblemDetail,
   ProblemSummary,
   SubmissionAccepted,
