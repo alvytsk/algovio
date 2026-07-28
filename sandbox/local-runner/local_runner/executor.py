@@ -144,7 +144,7 @@ class LocalExecutor:
                 env=_sandbox_env(workspace),
                 start_new_session=True,
                 preexec_fn=(
-                    _rlimit_setter(limits, self._config.apply_process_limit, spec.memory_policy)
+                    _rlimit_setter(limits, self._config.apply_process_limit, spec)
                     if self._config.apply_rlimits
                     else None
                 ),
@@ -210,7 +210,7 @@ def _sandbox_env(workspace: Path) -> dict[str, str]:
     }
 
 
-def _rlimit_setter(limits: ExecutionLimits, apply_process_limit: bool, policy: MemoryPolicy) -> Any:
+def _rlimit_setter(limits: ExecutionLimits, apply_process_limit: bool, spec: HarnessSpec) -> Any:
     """Build the ``preexec_fn`` that applies POSIX limits in the child."""
 
     cpu_seconds = max(1, -(-limits.cpu_time_ms // 1000))
@@ -218,11 +218,14 @@ def _rlimit_setter(limits: ExecutionLimits, apply_process_limit: bool, policy: M
     # Generous relative to the harness's own cap: this exists to stop a process
     # writing gigabytes straight to fd 1, not to enforce the user-visible limit.
     file_size = max(limits.output_bytes * 4, 1 << 20)
-    processes = limits.processes
+    # RLIMIT_NPROC counts tasks per uid, and a runtime's own threads are tasks.
+    # The authored value is a fork-bomb ceiling, so it is raised — never
+    # lowered — to whatever the runtime needs before user code runs.
+    processes = max(limits.processes, spec.min_processes)
     # V8 reserves a large virtual address space at start-up. Under RLIMIT_AS
     # Node hangs at small budgets and aborts at moderate ones, so its memory
     # limit is enforced by --max-old-space-size instead.
-    apply_address_space = policy is MemoryPolicy.RLIMIT_AS
+    apply_address_space = spec.memory_policy is MemoryPolicy.RLIMIT_AS
 
     def apply_limits() -> None:  # pragma: no cover - runs in the forked child
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 1))

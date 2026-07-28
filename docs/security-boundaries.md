@@ -58,7 +58,10 @@ Applied to the child process before `exec`, for **every** runtime:
 
 - `RLIMIT_CPU` — CPU seconds, delivering `SIGXCPU` on breach
 - `RLIMIT_FSIZE` — maximum file size
-- `RLIMIT_NPROC` — process count (per uid, which is correct in the container)
+- `RLIMIT_NPROC` — task count (per uid, which is correct in the container),
+  raised to the runtime's own floor where it needs one: threads are tasks, and
+  V8's thread pools exist before user code runs. It is a fork-bomb ceiling, and
+  the container's `pids_limit` is the outer bound regardless.
 - `RLIMIT_CORE` — no core dumps
 - `umask 0o077`
 

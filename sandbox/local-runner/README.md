@@ -42,10 +42,14 @@ Full reasoning in [ADR-0006](../../docs/adr/0006-sandbox-job-spool-ipc.md).
 file, the language it serves, its memory policy and its argv. A manifest whose
 language does not match the entry is refused rather than executed.
 
-| Runtime | Harness | Memory policy |
-| --- | --- | --- |
-| `python-3.13-v1` | `python-function-v1` | `RLIMIT_AS` at `memory_bytes` |
-| `node-24-v1` | `typescript-function-v1` | `--max-old-space-size` at `memory_bytes − 64MiB` |
+| Runtime | Harness | Memory policy | `RLIMIT_NPROC` |
+| --- | --- | --- | --- |
+| `python-3.13-v1` | `python-function-v1` | `RLIMIT_AS` at `memory_bytes` | the authored `processes` |
+| `node-24-v1` | `typescript-function-v1` | `--max-old-space-size` at `memory_bytes − 64MiB` | raised to 64 tasks |
+
+`RLIMIT_NPROC` counts tasks per uid and threads are tasks, so Node's floor
+covers the V8 and libuv pools it creates before user code runs. The authored
+value is a fork-bomb ceiling, and it is only ever raised.
 
 **`RLIMIT_AS` is never applied to a Node process.** V8 reserves a large virtual
 address space at start-up; under `RLIMIT_AS` Node hangs indefinitely at small

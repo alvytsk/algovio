@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -38,6 +39,8 @@ CASE_IDS = [f"{directory.name}-{language}" for directory, language in CASES]
 
 NODE = shutil.which("node")
 
+IN_SANDBOX_CONTAINER = os.environ.get("ALGOVIO_SANDBOX_CONTAINER") == "1"
+
 
 def _requires_node(language: Language) -> None:
     if language is not Language.PYTHON and NODE is None:
@@ -59,9 +62,11 @@ def test_reference_solution_is_accepted(
             # the child a fixed PATH that a version-manager install is not on.
             node_executable=NODE or "node",
             apply_rlimits=True,
-            # RLIMIT_NPROC is per-uid, so on a shared account it would be
-            # charged against the developer's whole session.
-            apply_process_limit=False,
+            # On in the container, off on a host: RLIMIT_NPROC is per-uid, so
+            # on a shared account it would be charged against the developer's
+            # whole session. `make validate-content` runs in the container, so
+            # that is where the real process limit is exercised.
+            apply_process_limit=IN_SANDBOX_CONTAINER,
         )
     )
 

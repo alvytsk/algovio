@@ -7,8 +7,14 @@ import signal
 
 import pytest
 
-from algovio_contracts import Verdict
-from local_runner.runtimes import MemoryPolicy, classify_termination, node_old_space_mb
+from algovio_contracts import Language, Verdict
+from local_runner.runtimes import (
+    NODE_MIN_PROCESSES,
+    MemoryPolicy,
+    classify_termination,
+    lookup_harness,
+    node_old_space_mb,
+)
 
 V8_OOM = (
     "<--- Last few GCs --->\n"
@@ -58,3 +64,18 @@ def test_signal_mapping_is_unchanged_for_both_policies(returncode: int, expected
 def test_old_space_leaves_room_for_the_node_baseline() -> None:
     assert node_old_space_mb(256 * 1024 * 1024) == 192
     assert node_old_space_mb(192 * 1024 * 1024) == 128
+
+
+def test_node_reserves_tasks_for_its_own_threads() -> None:
+    """`RLIMIT_NPROC` counts threads, and V8's pool exists before user code.
+
+    Two-sum authors `processes: 16`, which aborts Node at start-up. The floor
+    is a runtime capability, so content does not have to know about it.
+    """
+    node = lookup_harness("node-24-v1", "typescript-function-v1", Language.TYPESCRIPT)
+    python = lookup_harness("python-3.13-v1", "python-function-v1", Language.PYTHON)
+
+    assert node is not None and node.min_processes == NODE_MIN_PROCESSES
+    assert NODE_MIN_PROCESSES > 16
+    # CPython needs no floor: the authored ceiling is applied as written.
+    assert python is not None and python.min_processes == 1

@@ -50,7 +50,27 @@ not silently begin serving a future `python-3.14-v1` whose behaviour has not bee
 language is validated too, so a manifest claiming `typescript` against the Python harness is a
 rejection rather than a confusing runtime error.
 
-**Memory enforcement is one of those capabilities.**
+**POSIX limits that a runtime cannot satisfy are capabilities too.**
+
+Two of them turned out to be runtime-specific rather than universal:
+
+| Limit | Python | Node |
+| --- | --- | --- |
+| `RLIMIT_AS` | applied at `memory_bytes` | **never applied** — see below |
+| `RLIMIT_NPROC` | the authored `processes` | raised to a floor of 64 tasks |
+
+`RLIMIT_NPROC` counts *tasks* per uid, and threads are tasks. V8's platform
+pool and libuv's thread pool are created before user code runs, so `two-sum`'s
+authored `processes: 16` aborts Node at start-up with a failed
+`uv_thread_create`. Measured in the sandbox image: a bare `node -e` aborts at
+16 and starts from 32. `--v8-pool-size=0` does not help — at 32 it makes Node
+hang instead.
+
+The authored value is a fork-bomb ceiling, not a budget for the runtime's own
+threads, so the floor is raised in the runtime layer rather than pushed onto
+content authors. It is only ever raised, never lowered.
+
+**Memory enforcement is the other.**
 
 ```
 python-3.13-v1 / python-function-v1   → MemoryPolicy.RLIMIT_AS

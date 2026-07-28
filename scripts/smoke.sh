@@ -33,8 +33,24 @@ WRONG_SOLUTION='class Solution:
         return [0, 1]
 '
 
-post_source() { # $1 = endpoint (run|submit), $2 = source
-  python3 -c 'import json,sys; print(json.dumps({"sourceCode": sys.argv[1]}))' "$2" \
+TYPESCRIPT_SOLUTION='class Solution {
+  twoSum(nums: number[], target: number): number[] {
+    const seen = new Map<number, number>();
+    for (let i = 0; i < nums.length; i++) {
+      const found = seen.get(target - nums[i]);
+      if (found !== undefined) return [found, i];
+      seen.set(nums[i], i);
+    }
+    return [];
+  }
+}
+'
+
+post_source() { # $1 = endpoint (run|submit), $2 = source, $3 = language (default python)
+  python3 -c '
+import json, sys
+print(json.dumps({"sourceCode": sys.argv[1], "language": sys.argv[2]}))
+' "$2" "${3:-python}" \
     | curl --silent --show-error --fail-with-body \
         --header 'content-type: application/json' \
         --data @- "${API}/api/v1/problems/${SLUG}/${1}"
@@ -72,6 +88,13 @@ detail=$(curl --silent --fail-with-body "${API}/api/v1/problems/${SLUG}")
 title=$(printf '%s' "$detail" | json '["title"]')
 pass "problem detail (${title})"
 
+languages=$(printf '%s' "$detail" | json '["languages"]')
+pass "languages ${languages}"
+
+filtered=$(curl --silent --fail-with-body "${API}/api/v1/problems?language=typescript" | json '.__len__()')
+[[ "$filtered" -ge 1 ]] || fail "?language=typescript returned no problems"
+pass "list filtered by language (${filtered})"
+
 # Hidden tests must never be reachable through the API.
 printf '%s' "$detail" | python3 -c '
 import json, sys
@@ -105,13 +128,23 @@ verdict=$(await_terminal "$submit_id") || fail "submit did not finish"
 [[ "$verdict" == "accepted" ]] || fail "submit: expected accepted, got ${verdict}"
 pass "submit → accepted"
 
+ts_run_id=$(post_source run "$TYPESCRIPT_SOLUTION" typescript | json '["submissionId"]')
+verdict=$(await_terminal "$ts_run_id") || fail "typescript run did not finish"
+[[ "$verdict" == "accepted" ]] || fail "typescript run: expected accepted, got ${verdict}"
+pass "run (typescript) → accepted"
+
+ts_submit_id=$(post_source submit "$TYPESCRIPT_SOLUTION" typescript | json '["submissionId"]')
+verdict=$(await_terminal "$ts_submit_id") || fail "typescript submit did not finish"
+[[ "$verdict" == "accepted" ]] || fail "typescript submit: expected accepted, got ${verdict}"
+pass "submit (typescript) → accepted"
+
 wrong_id=$(post_source submit "$WRONG_SOLUTION" | json '["submissionId"]')
 verdict=$(await_terminal "$wrong_id") || fail "wrong submission did not finish"
 [[ "$verdict" == "wrong_answer" ]] || fail "submit: expected wrong_answer, got ${verdict}"
 pass "submit → wrong_answer"
 
 history=$(curl --silent --fail-with-body "${API}/api/v1/problems/${SLUG}/submissions" | json '.__len__()')
-[[ "$history" -ge 3 ]] || fail "expected at least 3 submissions in the history, got ${history}"
+[[ "$history" -ge 5 ]] || fail "expected at least 5 submissions in the history, got ${history}"
 pass "submission history (${history})"
 
 echo "all smoke checks passed"

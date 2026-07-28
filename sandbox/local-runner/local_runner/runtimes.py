@@ -25,6 +25,20 @@ Measured: ~40MiB RSS for a bare process, ~57MiB for a harness-shaped module.
 
 MIN_OLD_SPACE_MB = 32
 
+NODE_MIN_PROCESSES = 64
+"""Task floor for a Node process.
+
+`RLIMIT_NPROC` counts *tasks* per uid, and threads are tasks: V8's platform
+pool and libuv's thread pool are created before user code runs. Measured in the
+sandbox image, a bare `node -e` aborts at 16 and starts from 32; the floor is
+64 so the runner's own tasks fit alongside it, still well under the container's
+`pids_limit`.
+
+Authored content sets `processes` as a fork-bomb ceiling, not as a budget for
+the runtime's own threads — which is why this is a runtime capability rather
+than an authoring error.
+"""
+
 V8_OOM_PATTERNS = ("JavaScript heap out of memory", "Fatal process out of memory")
 """Diagnostics V8 prints when it aborts for lack of memory.
 
@@ -73,6 +87,8 @@ class HarnessSpec:
     language: Language
     memory_policy: MemoryPolicy
     build_argv: Callable[[ExecutionLimits], list[str]]
+    min_processes: int = 1
+    """Tasks the runtime needs before user code runs. See NODE_MIN_PROCESSES."""
 
 
 _SPECS: dict[tuple[str, str], HarnessSpec] = {
@@ -80,7 +96,11 @@ _SPECS: dict[tuple[str, str], HarnessSpec] = {
         "python_function_v1.py", Language.PYTHON, MemoryPolicy.RLIMIT_AS, _python_argv
     ),
     ("node-24-v1", "typescript-function-v1"): HarnessSpec(
-        "typescript_function_v1.ts", Language.TYPESCRIPT, MemoryPolicy.V8_OLD_SPACE, _node_argv
+        "typescript_function_v1.ts",
+        Language.TYPESCRIPT,
+        MemoryPolicy.V8_OLD_SPACE,
+        _node_argv,
+        min_processes=NODE_MIN_PROCESSES,
     ),
 }
 
