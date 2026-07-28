@@ -34,9 +34,12 @@ Tasks 1 and 2 split one atomic contract change. **After Task 1, `services/api/te
 - Modify: `sandbox/local-runner/local_runner/harness/python_function_v1.py:178`, `:294-315`
 - Modify: `sandbox/local-runner/local_runner/harness/typescript_function_v1.ts:222-226`, `:277-281`, `:312-352`
 - Modify: `sandbox/local-runner/tests/conftest.py:99-106`, `:164-167`
+- Modify: `content/problems/two-sum/starter.py`, `reference.py`, `starter.ts`, `reference.ts`, `problem.yaml` (amended in — see below)
 - Test: `packages/contracts/tests/test_execution_contract.py:33-37`, `:50-60`
 - Test: `packages/problem-schema/tests/test_loader.py` (5 entrypoint dicts, plus starter/reference source strings)
 - Test: `sandbox/local-runner/tests/test_executor.py`, `test_typescript_harness.py`, `test_isolation.py`, `test_spool.py`, `test_checker_conformance.py`
+
+> **Amended during execution.** The content rewrite and `version:` bump originally sat in Task 3. `sandbox/local-runner/tests/conftest.py:50-56` loads the real manifest through `load_problem(TWO_SUM)`, and `packages/problem-schema/tests/test_two_sum_content.py` loads it too, so neither suite can go green while the manifest still declares a class entrypoint. Task 3's Steps 3 and 4 moved here verbatim as Steps 15 and 16 below.
 
 **Interfaces:**
 - Produces: `EntrypointSpec(function: str, params: tuple[str, ...])` — consumed by Tasks 2, 3 and 4. Serialized field name is `function` (no alias); harness payloads read `payload["entrypoint"]["function"]` in Python and `payload.entrypoint.function` in TypeScript.
@@ -92,12 +95,14 @@ class EntrypointSpec(ContractModel):
 Run: `uv run pytest packages/contracts/tests/test_execution_contract.py -v`
 Expected: PASS.
 
-- [ ] **Step 5: Write the failing Python harness test**
+- [ ] **Step 5: Write the failing Python harness fixture**
 
-In `sandbox/local-runner/tests/test_executor.py`, the module-level `ACCEPTED` fixture at `:18-22` currently reads:
+> **Amended during execution.** This step originally named a constant `ACCEPTED` and a test `test_accepted`; neither exists. The first Python fixture in the file is `WRONG_ANSWER`, and the accepted-path test is `test_correct_solution_is_accepted`, which draws its source from the `reference_solution` fixture — i.e. from real content, migrated in Steps 15-16.
+
+In `sandbox/local-runner/tests/test_executor.py`, the module-level `WRONG_ANSWER` fixture at `:18-22` currently reads:
 
 ```python
-ACCEPTED = """
+WRONG_ANSWER = """
 class Solution:
     def two_sum(self, nums, target):
         return [0, 1]
@@ -107,7 +112,7 @@ class Solution:
 Rewrite it as a bare function, which is the behaviour being introduced:
 
 ```python
-ACCEPTED = """
+WRONG_ANSWER = """
 def two_sum(nums, target):
     return [0, 1]
 """
@@ -115,8 +120,10 @@ def two_sum(nums, target):
 
 - [ ] **Step 6: Run it to verify it fails**
 
-Run: `uv run pytest sandbox/local-runner/tests/test_executor.py::test_accepted -v`
+Run: `uv run pytest sandbox/local-runner/tests/test_executor.py::test_wrong_answer_reports_the_failing_case -v`
 Expected: FAIL — verdict is `runtime_error` with `missing_entrypoint`, because the conftest still declares a class entrypoint and the harness still looks for one.
+
+Note that **no** sandbox test can reach green until Steps 15-16 migrate the content: `conftest.py:50-56` builds every bundle from `load_problem(TWO_SUM)`, so a manifest still declaring a class entrypoint fails validation at collection. The red-to-green confirmation for both harnesses lands at Step 17.
 
 - [ ] **Step 7: Rewrite the Python harness entrypoint resolution**
 
@@ -177,10 +184,10 @@ Rename the local `default_method` at `:87` to `default_function` for accuracy, a
                 ),
 ```
 
-- [ ] **Step 9: Run the Python harness test to verify it passes**
+- [ ] **Step 9: Confirm the harness reads the new payload shape**
 
-Run: `uv run pytest sandbox/local-runner/tests/test_executor.py::test_accepted -v`
-Expected: PASS.
+Run: `uv run pytest sandbox/local-runner/tests/test_executor.py -v`
+Expected: still red, but the failures must no longer be `KeyError: 'function'` or a `ValidationError` on the entrypoint — those would mean the harness and the factories disagree. Collection-time failures from `load_problem(TWO_SUM)` are expected until Step 16.
 
 - [ ] **Step 10: Rewrite the remaining Python solution fixtures**
 
@@ -217,10 +224,10 @@ and rename the test to `test_a_missing_function_is_a_runtime_error`, passing `MI
 
 and its entrypoint dict at `:159` becomes `{"function": "solve", "params": params}`.
 
-- [ ] **Step 11: Run the Python sandbox tests**
+- [ ] **Step 11: Check the Python fixtures for leftovers**
 
-Run: `uv run pytest sandbox/local-runner/tests -v -k "not typescript and not ts_"`
-Expected: PASS. TypeScript tests still fail; Step 12 onward.
+Run: `grep -rn "class Solution" sandbox/local-runner/tests/`
+Expected: only TypeScript fixtures remain, in `test_typescript_harness.py` and the TypeScript half of `test_checker_conformance.py`. Steps 12-13 clear those.
 
 - [ ] **Step 12: Rewrite the TypeScript harness**
 
@@ -314,19 +321,98 @@ MISSING_ENTRYPOINT = "function solve(nums: number[], t: number): number[] { retu
 
 `packages/problem-schema/tests/test_loader.py` — five entrypoint dicts at `:34`, `:82`, `:138`, `:162`, `:189` become `{"function": "solve", "params": ["a", "b"]}`. The Python starter and reference strings at `:55` and `:58` become `"def solve(a, b): ...\n"` and `"def solve(a, b): return a + b\n"`. Every TypeScript starter/reference string of the form `class Solution { solve(a: number, b: number): number { ... } }` becomes `function solve(a: number, b: number): number { ... }`.
 
-- [ ] **Step 15: Run the sandbox and package suites**
+- [ ] **Step 15: Rewrite the four content files**
+
+`content/problems/two-sum/starter.py`:
+
+```python
+def two_sum(nums: list[int], target: int) -> list[int]:
+    # Return the indices of the two numbers that add up to `target`.
+    # Exactly one valid answer exists; the order of the indices does not matter.
+    ...
+```
+
+`content/problems/two-sum/reference.py`:
+
+```python
+def two_sum(nums: list[int], target: int) -> list[int]:
+    seen: dict[int, int] = {}
+    for index, value in enumerate(nums):
+        complement = target - value
+        if complement in seen:
+            return [seen[complement], index]
+        # Insert *after* the lookup, otherwise a value could pair with itself.
+        seen[value] = index
+    raise ValueError("no valid pair exists, but the problem guarantees one")
+```
+
+`content/problems/two-sum/starter.ts`:
+
+```ts
+function twoSum(nums: number[], target: number): number[] {
+  // Your code here.
+  return [];
+}
+```
+
+`content/problems/two-sum/reference.ts`:
+
+```ts
+function twoSum(nums: number[], target: number): number[] {
+  const seen = new Map<number, number>();
+  for (let i = 0; i < nums.length; i++) {
+    const complement = target - nums[i];
+    const found = seen.get(complement);
+    if (found !== undefined) return [found, i];
+    seen.set(nums[i], i);
+  }
+  return [];
+}
+```
+
+- [ ] **Step 16: Update the manifest**
+
+`content/problems/two-sum/problem.yaml` — bump the version and rewrite both entrypoints. `version: 2` at the top becomes:
+
+```yaml
+version: 3
+```
+
+(`schema_version: 2` on the line above is a different field and does **not** change.)
+
+Under `solutions.python`:
+
+```yaml
+    entrypoint:
+      function: two_sum
+      params: [nums, target]
+    signature: "def two_sum(nums: list[int], target: int) -> list[int]"
+```
+
+Under `solutions.typescript`:
+
+```yaml
+    entrypoint:
+      function: twoSum
+      params: [nums, target]
+```
+
+The TypeScript `signature` line is already `twoSum(nums: number[], target: number): number[]` and does not change. Leave `limits` and its comment alone.
+
+- [ ] **Step 17: Run the sandbox and package suites**
 
 Run: `uv run pytest sandbox/local-runner/tests packages/contracts/tests packages/problem-schema/tests -v`
-Expected: PASS. `services/api/tests` and `services/dispatcher/tests` are red — see the Red Window section; Task 2 fixes them.
+Expected: PASS, including `packages/problem-schema/tests/test_two_sum_content.py`, which loads the real manifest. `services/api/tests` and `services/dispatcher/tests` are red — see the Red Window section; Task 2 fixes them.
 
-- [ ] **Step 16: Commit**
+- [ ] **Step 18: Commit**
 
 ```bash
 git add packages/contracts/algovio_contracts/execution.py \
         packages/contracts/tests/test_execution_contract.py \
         packages/problem-schema/tests/test_loader.py \
         sandbox/local-runner/local_runner/harness/ \
-        sandbox/local-runner/tests/
+        sandbox/local-runner/tests/ \
+        content/problems/two-sum
 git commit -m "feat(sandbox)!: invoke a top-level function, not a Solution class"
 ```
 
@@ -449,15 +535,15 @@ git commit -m "test: solution fixtures are functions, not classes"
 
 ---
 
-### Task 3: Content and the content-validation check
+### Task 3: The content-validation check
+
+> **Amended during execution.** The content rewrite and the `version:` bump that were Steps 3 and 4 of this task moved into Task 1. `sandbox/local-runner/tests/conftest.py:50-56` loads the real `content/problems/two-sum` manifest through `load_problem(TWO_SUM)`, so the sandbox suite could not go green while the manifest still declared a class entrypoint. Task 1 owns the content; this task keeps the validation check. `packages/problem-schema/tests/test_two_sum_content.py` loads the same manifest and was likewise verified under Task 1.
 
 **Files:**
-- Modify: `content/problems/two-sum/starter.py`, `reference.py`, `starter.ts`, `reference.ts`
-- Modify: `content/problems/two-sum/problem.yaml`
 - Modify: `services/api/tests/test_content_validation.py:95-160`
 
 **Interfaces:**
-- Consumes: `EntrypointSpec(function, params)` from Task 1; the harnesses from Task 1.
+- Consumes: `EntrypointSpec(function, params)`, the harnesses, and the migrated `content/problems/two-sum` — all from Task 1.
 
 - [ ] **Step 1: Rewrite the content-validation structural check**
 
@@ -537,94 +623,16 @@ def _typescript_arity(source: str, function: str) -> int:
     return int(completed.stdout)
 ```
 
-- [ ] **Step 3: Rewrite the four content files**
-
-`content/problems/two-sum/starter.py`:
-
-```python
-def two_sum(nums: list[int], target: int) -> list[int]:
-    # Return the indices of the two numbers that add up to `target`.
-    # Exactly one valid answer exists; the order of the indices does not matter.
-    ...
-```
-
-`content/problems/two-sum/reference.py`:
-
-```python
-def two_sum(nums: list[int], target: int) -> list[int]:
-    seen: dict[int, int] = {}
-    for index, value in enumerate(nums):
-        complement = target - value
-        if complement in seen:
-            return [seen[complement], index]
-        # Insert *after* the lookup, otherwise a value could pair with itself.
-        seen[value] = index
-    raise ValueError("no valid pair exists, but the problem guarantees one")
-```
-
-`content/problems/two-sum/starter.ts`:
-
-```ts
-function twoSum(nums: number[], target: number): number[] {
-  // Your code here.
-  return [];
-}
-```
-
-`content/problems/two-sum/reference.ts`:
-
-```ts
-function twoSum(nums: number[], target: number): number[] {
-  const seen = new Map<number, number>();
-  for (let i = 0; i < nums.length; i++) {
-    const complement = target - nums[i];
-    const found = seen.get(complement);
-    if (found !== undefined) return [found, i];
-    seen.set(nums[i], i);
-  }
-  return [];
-}
-```
-
-- [ ] **Step 4: Update the manifest**
-
-`content/problems/two-sum/problem.yaml` — bump the version and rewrite both entrypoints. `version: 2` at the top becomes:
-
-```yaml
-version: 3
-```
-
-(`schema_version: 2` on the line above is a different field and does **not** change.)
-
-Under `solutions.python`:
-
-```yaml
-    entrypoint:
-      function: two_sum
-      params: [nums, target]
-    signature: "def two_sum(nums: list[int], target: int) -> list[int]"
-```
-
-Under `solutions.typescript`:
-
-```yaml
-    entrypoint:
-      function: twoSum
-      params: [nums, target]
-```
-
-The TypeScript `signature` line is already `twoSum(nums: number[], target: number): number[]` and does not change.
-
-- [ ] **Step 5: Run content validation in the pinned runtimes**
+- [ ] **Step 3: Run content validation in the pinned runtimes**
 
 Run: `make validate-content`
 Expected: PASS — every reference solution executes against both bundles under Python 3.13 and Node 24, and both starters match their declared entrypoints.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 4: Commit**
 
 ```bash
-git add content/problems/two-sum services/api/tests/test_content_validation.py
-git commit -m "feat(content)!: two-sum entrypoints are functions (v3)"
+git add services/api/tests/test_content_validation.py
+git commit -m "test(content): validate a function starter against its entrypoint"
 ```
 
 ---
