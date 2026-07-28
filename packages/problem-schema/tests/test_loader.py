@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -11,7 +12,7 @@ import yaml
 from algovio_contracts import Language
 from algovio_problem_schema import ProblemContentError, load_problem
 
-MANIFEST: dict = {
+MANIFEST: dict[str, Any] = {
     "schema_version": 2,
     "slug": "sample",
     "title": "Sample",
@@ -41,8 +42,10 @@ MANIFEST: dict = {
 CASES = [{"id": "c1", "args": {"a": 1, "b": 2}, "expected": 3}]
 
 
-def write_problem(root: Path, manifest: dict, *, extra_files: dict[str, str] | None = None) -> Path:
-    directory = root / manifest["slug"]
+def write_problem(
+    root: Path, manifest: dict[str, Any], *, extra_files: dict[str, str] | None = None
+) -> Path:
+    directory = root / str(manifest["slug"])
     directory.mkdir()
     (directory / "problem.yaml").write_text(yaml.safe_dump(manifest), encoding="utf-8")
     (directory / "statement.md").write_text("# Sample", encoding="utf-8")

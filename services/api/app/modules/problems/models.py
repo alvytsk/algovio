@@ -6,10 +6,10 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from algovio_contracts import Difficulty, ProblemStatus
+from algovio_contracts import Difficulty, Language, ProblemStatus
 from app.infrastructure.database.base import (
     Base,
     JsonColumn,
@@ -78,12 +78,6 @@ class ProblemVersion(Base):
     problem_id: Mapped[UUID] = mapped_column(ForeignKey("problems.id", ondelete="CASCADE"))
     version: Mapped[int] = mapped_column(Integer)
 
-    entrypoint: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
-    signature: Mapped[str] = mapped_column(String(400))
-    starter_code: Mapped[str] = mapped_column(Text)
-
-    runtime_id: Mapped[str] = mapped_column(String(64))
-    harness_version: Mapped[str] = mapped_column(String(64))
     checker: Mapped[str] = mapped_column(String(64))
     limits: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
 
@@ -98,3 +92,47 @@ class ProblemVersion(Base):
     )
 
     problem: Mapped[Problem] = relationship(back_populates="versions", foreign_keys=[problem_id])
+    solutions: Mapped[list[ProblemVersionSolution]] = relationship(
+        back_populates="version",
+        cascade="all, delete-orphan",
+        # `selectin`, not `joined`: a joined collection here would issue one
+        # query per version on the list endpoint's N problems.
+        lazy="selectin",
+        order_by="ProblemVersionSolution.language",
+    )
+
+    def solution_for(self, language: Language) -> ProblemVersionSolution | None:
+        return next((s for s in self.solutions if s.language is language), None)
+
+    @property
+    def languages(self) -> tuple[Language, ...]:
+        return tuple(solution.language for solution in self.solutions)
+
+
+class ProblemVersionSolution(Base):
+    """Everything about executing one language for one problem version.
+
+    Part of the version's immutable snapshot: changing any of it requires a
+    new problem version, not an in-place update.
+    """
+
+    __tablename__ = "problem_version_solutions"
+    __table_args__ = (
+        UniqueConstraint("problem_version_id", "language"),
+        Index("ix_pvs_language", "language", "problem_version_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    problem_version_id: Mapped[UUID] = mapped_column(
+        ForeignKey("problem_versions.id", ondelete="CASCADE")
+    )
+    language: Mapped[Language] = mapped_column(StrEnumType(Language, 16))
+
+    runtime_id: Mapped[str] = mapped_column(String(64))
+    harness_version: Mapped[str] = mapped_column(String(64))
+    entrypoint: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
+    signature: Mapped[str] = mapped_column(String(400))
+    starter_code: Mapped[str] = mapped_column(Text)
+    limits_override: Mapped[dict[str, Any] | None] = mapped_column(JsonColumn, nullable=True)
+
+    version: Mapped[ProblemVersion] = relationship(back_populates="solutions")

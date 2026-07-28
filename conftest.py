@@ -31,7 +31,7 @@ from app.infrastructure.database import session as session_module
 from app.infrastructure.redis.events import InMemoryEventBus
 from app.main import create_app
 from app.models import Base
-from app.modules.problems.models import Problem, ProblemVersion
+from app.modules.problems.models import Problem, ProblemVersion, ProblemVersionSolution
 
 REPO_ROOT = Path(__file__).resolve().parent
 TWO_SUM_DIR = REPO_ROOT / "content" / "problems" / "two-sum"
@@ -109,11 +109,6 @@ async def seeded_problem(database: None) -> Problem:
             id=uuid.uuid4(),
             problem_id=problem.id,
             version=manifest.version,
-            entrypoint=manifest.entrypoint.model_dump(by_alias=True),
-            signature=manifest.signature,
-            starter_code=loaded.starter_code,
-            runtime_id=manifest.runtime,
-            harness_version=manifest.harness,
             checker=manifest.checker,
             limits=manifest.limits.model_dump(by_alias=True),
             test_bundle_ref=loaded.bundle_ref(ExecutionMode.SUBMIT),
@@ -121,6 +116,26 @@ async def seeded_problem(database: None) -> Problem:
             public_test_count=len(loaded.public_bundle.cases),
         )
         db_session.add(version)
+        await db_session.flush()
+
+        for language, solution in loaded.solutions.items():
+            db_session.add(
+                ProblemVersionSolution(
+                    id=uuid.uuid4(),
+                    problem_version_id=version.id,
+                    language=language,
+                    runtime_id=solution.manifest.runtime,
+                    harness_version=solution.manifest.harness,
+                    entrypoint=solution.manifest.entrypoint.model_dump(by_alias=True),
+                    signature=solution.manifest.signature,
+                    starter_code=solution.starter_code,
+                    limits_override=(
+                        solution.manifest.limits.model_dump(by_alias=True, exclude_none=True)
+                        if solution.manifest.limits
+                        else None
+                    ),
+                )
+            )
         await db_session.flush()
         problem.current_version_id = version.id
         await db_session.commit()
