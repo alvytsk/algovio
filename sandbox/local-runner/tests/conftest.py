@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -120,6 +121,68 @@ def executor(tmp_path: Path):
         ExecutorConfig(
             workspace_root=tmp_path / "workspace",
             python_executable=sys.executable,
+            apply_rlimits=True,
+            apply_process_limit=IN_SANDBOX_CONTAINER,
+        )
+    )
+
+
+@pytest.fixture
+def ts_limits() -> ExecutionLimits:
+    """Node needs more headroom than Python; below 192MiB V8 cannot start."""
+    return ExecutionLimits(
+        cpu_time_ms=2000,
+        wall_time_ms=4000,
+        memory_bytes=256 * 1024 * 1024,
+        output_bytes=16 * 1024,
+        processes=32,
+    )
+
+
+@pytest.fixture
+def make_ts_request(
+    two_sum_public_bundle: TestBundle, ts_limits: ExecutionLimits
+) -> Callable[..., ExecutionRequest]:
+    def factory(
+        source_code: str,
+        *,
+        bundle: TestBundle | None = None,
+        mode: ExecutionMode = ExecutionMode.RUN,
+        overrides: ExecutionLimits | None = None,
+    ) -> ExecutionRequest:
+        return ExecutionRequest(
+            manifest=ExecutionManifest(
+                execution_id=uuid4(),
+                submission_id=uuid4(),
+                problem_version_id=uuid4(),
+                attempt_number=1,
+                runtime_id="node-24-v1",
+                language=Language.TYPESCRIPT,
+                mode=mode,
+                source_code=source_code,
+                test_bundle_ref="problems/two-sum/v2/tests.public.json",
+                harness_version="typescript-function-v1",
+                entrypoint=EntrypointSpec.model_validate(
+                    {"class": "Solution", "method": "twoSum", "params": ["nums", "target"]}
+                ),
+                limits=overrides or ts_limits,
+            ),
+            test_bundle=bundle or two_sum_public_bundle,
+        )
+
+    return factory
+
+
+@pytest.fixture
+def ts_executor(tmp_path: Path):
+    from local_runner.executor import ExecutorConfig, LocalExecutor
+
+    return LocalExecutor(
+        ExecutorConfig(
+            workspace_root=tmp_path / "workspace",
+            # Resolved here rather than left as "node": the sandbox env gives
+            # the child a fixed PATH that a version-manager install is not on.
+            node_executable=shutil.which("node") or "node",
             apply_rlimits=True,
             apply_process_limit=IN_SANDBOX_CONTAINER,
         )
