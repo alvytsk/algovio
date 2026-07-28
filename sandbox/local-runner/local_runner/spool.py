@@ -31,12 +31,43 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from algovio_contracts import ExecutionRequest, ExecutionResult
+from algovio_contracts import (
+    EXECUTION_CONTRACT_VERSION,
+    ExecutionRequest,
+    ExecutionResult,
+    Verdict,
+)
 
 
 def spool_key(execution_id: UUID, attempt_number: int) -> str:
     """The idempotency key used as a filename stem."""
     return f"{execution_id}-{attempt_number}"
+
+
+class ContractMismatchError(RuntimeError):
+    """A job was written by a dispatcher speaking a different contract version."""
+
+    def __init__(self, found: str, execution_id: str | None) -> None:
+        super().__init__(
+            f"job declares contract version {found!r}, this runner speaks "
+            f"{EXECUTION_CONTRACT_VERSION!r}"
+        )
+        self.found = found
+        self.execution_id = execution_id
+
+
+def _preflight(payload: dict[str, Any]) -> None:
+    """Check the version before the model rejects the payload for shape.
+
+    The manifest's ``contract_version`` is a ``Literal``, so validating first
+    would turn a version mismatch into an unreadable field error.
+    """
+    manifest = payload.get("manifest")
+    manifest = manifest if isinstance(manifest, dict) else {}
+    found = manifest.get("contractVersion") or manifest.get("contract_version")
+    if found != EXECUTION_CONTRACT_VERSION:
+        execution_id = manifest.get("executionId") or manifest.get("execution_id")
+        raise ContractMismatchError(str(found), str(execution_id) if execution_id else None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,8 +130,24 @@ class SpoolLayout:
             if payload is None:
                 destination.unlink(missing_ok=True)
                 continue
+            _preflight(payload)
             return key, ExecutionRequest.model_validate(payload)
         return None
+
+    def publish_failure(self, execution_id: str, message: str) -> None:
+        """Record a job that could not even be parsed as a failed execution.
+
+        Without this the dispatcher would wait for a result that is never
+        coming, and the user would see a timeout rather than the real reason.
+        """
+        result = ExecutionResult(
+            execution_id=UUID(execution_id),
+            attempt_number=1,
+            verdict=Verdict.SANDBOX_ERROR,
+            stderr_preview=message,
+            error_code="contract_mismatch",
+        )
+        self.publish_result(spool_key(result.execution_id, result.attempt_number), result)
 
     def publish_result(self, key: str, result: ExecutionResult) -> None:
         _atomic_write_json(

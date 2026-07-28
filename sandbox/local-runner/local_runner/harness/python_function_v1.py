@@ -244,7 +244,9 @@ def run(payload: dict[str, Any]) -> dict[str, Any]:
     stderr = BoundedWriter(output_limit)
 
     bundle = payload["testBundle"]
-    entrypoint = bundle["entrypoint"]
+    # The entrypoint arrives on the payload, not in the bundle: a bundle is
+    # language-independent, so one serves every language of a problem version.
+    entrypoint = payload["entrypoint"]
     checker_id = bundle["checker"]
     checker = CHECKERS.get(checker_id)
     started = time.monotonic()

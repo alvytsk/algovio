@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 
 from algovio_contracts import (
+    EntrypointSpec,
     ExecutionLimits,
     ExecutionManifest,
     ExecutionMode,
@@ -77,19 +78,32 @@ def make_request(
         mode: ExecutionMode = ExecutionMode.RUN,
         attempt_number: int = 1,
         overrides: ExecutionLimits | None = None,
+        language: Language = Language.PYTHON,
+        runtime_id: str = "python-3.13-v1",
+        harness_version: str = "python-function-v1",
+        entrypoint: EntrypointSpec | None = None,
     ) -> ExecutionRequest:
+        default_method = "two_sum" if language is Language.PYTHON else "twoSum"
         return ExecutionRequest(
             manifest=ExecutionManifest(
                 execution_id=uuid4(),
                 submission_id=uuid4(),
                 problem_version_id=uuid4(),
                 attempt_number=attempt_number,
-                runtime_id="python-3.13-v1",
-                language=Language.PYTHON,
+                runtime_id=runtime_id,
+                language=language,
                 mode=mode,
                 source_code=source_code,
-                test_bundle_ref="problems/two-sum/v1/tests.public.json",
-                harness_version="python-function-v1",
+                test_bundle_ref="problems/two-sum/v2/tests.public.json",
+                harness_version=harness_version,
+                entrypoint=entrypoint
+                or EntrypointSpec.model_validate(
+                    {
+                        "class": "Solution",
+                        "method": default_method,
+                        "params": ["nums", "target"],
+                    }
+                ),
                 limits=overrides or limits,
             ),
             test_bundle=bundle or two_sum_public_bundle,

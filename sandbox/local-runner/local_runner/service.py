@@ -7,9 +7,11 @@ import logging
 import signal
 import time
 
+from pydantic import ValidationError
+
 from local_runner.config import RunnerConfig
 from local_runner.executor import ExecutorConfig, LocalExecutor
-from local_runner.spool import SpoolLayout
+from local_runner.spool import ContractMismatchError, SpoolLayout
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,7 @@ class RunnerService:
             ExecutorConfig(
                 workspace_root=config.workspace_root,
                 python_executable=config.python_executable,
+                node_executable=config.node_executable,
                 apply_rlimits=config.apply_rlimits,
                 apply_process_limit=config.apply_process_limit,
             )
@@ -58,7 +61,18 @@ class RunnerService:
 
     async def run_once(self) -> bool:
         """Claim and execute at most one job. Returns whether one ran."""
-        claimed = await asyncio.to_thread(self._spool.claim_next)
+        try:
+            claimed = await asyncio.to_thread(self._spool.claim_next)
+        except (ContractMismatchError, ValidationError) as rejected:
+            # A job we cannot even parse must fail its execution rather than
+            # wedge the loop. Publishing a result where we can identify the
+            # execution means the dispatcher records a failure instead of
+            # waiting for a timeout.
+            logger.error("rejecting job: %s", rejected)
+            execution_id = getattr(rejected, "execution_id", None)
+            if execution_id is not None:
+                await asyncio.to_thread(self._spool.publish_failure, execution_id, str(rejected))
+            return True
         if claimed is None:
             return False
         key, request = claimed

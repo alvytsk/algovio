@@ -211,3 +211,27 @@ def test_hidden_cases_do_not_leak_their_inputs(
         assert case.args is None
         assert case.expected is None
         assert case.actual is None
+
+
+def test_a_result_written_before_a_timeout_does_not_win(
+    executor: LocalExecutor, make_request: MakeRequest, limits: ExecutionLimits
+) -> None:
+    """Process outcome outranks result.json.
+
+    A solution that produces a verdict and then hangs was previously reported
+    with its earlier verdict, because the executor read result.json before
+    looking at how the child exited.
+    """
+    source = """
+class Solution:
+    def two_sum(self, nums, target):
+        import time
+
+        time.sleep(30)
+        return [0, 1]
+"""
+    request = make_request(source, overrides=limits.model_copy(update={"wall_time_ms": 500}))
+
+    result = executor.execute(request)
+
+    assert result.verdict is Verdict.TIME_LIMIT_EXCEEDED

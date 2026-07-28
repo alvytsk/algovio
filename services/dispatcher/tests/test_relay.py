@@ -35,7 +35,7 @@ async def test_relay_publishes_a_pending_event_and_marks_the_execution_queued(
     assert len(broker.published) == 1
     payload = broker.published[0]
     assert payload["executionId"] == created["executionId"]
-    assert payload["testBundleRef"] == "problems/two-sum/v1/tests.hidden.json"
+    assert payload["testBundleRef"] == "problems/two-sum/v2/tests.hidden.json"
 
     async with get_sessionmaker()() as session:
         execution = (await session.scalars(select(Execution))).unique().one()

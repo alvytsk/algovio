@@ -31,12 +31,9 @@ from algovio_contracts import (
     TestCaseResult,
     Verdict,
 )
+from local_runner.runtimes import HarnessSpec, MemoryPolicy, classify_termination, lookup_harness
 
 logger = logging.getLogger(__name__)
-
-_HARNESSES: dict[str, str] = {
-    "python-function-v1": "python_function_v1.py",
-}
 
 # Killing the process group can take a moment; give it a fixed grace period on
 # top of the user-visible wall limit before declaring the sandbox broken.
@@ -46,6 +43,13 @@ _KILL_GRACE_SECONDS = 2.0
 # fast is not reported as a timeout because Python took 80ms to boot.
 _STARTUP_ALLOWANCE_MS = 1500
 
+_STDERR_TAIL_BYTES = 8192
+"""Raw stderr kept for diagnostics, independent of the user-facing preview.
+
+A V8 fatal error prints at the very end, so it must stay reachable after a
+solution has filled the preview with its own output.
+"""
+
 
 @dataclass(frozen=True, slots=True)
 class ExecutorConfig:
@@ -53,6 +57,7 @@ class ExecutorConfig:
 
     workspace_root: Path
     python_executable: str = sys.executable
+    node_executable: str = "node"
     apply_rlimits: bool = True
 
     apply_process_limit: bool = True
@@ -72,12 +77,13 @@ class LocalExecutor:
     def execute(self, request: ExecutionRequest) -> ExecutionResult:
         """Execute ``request`` synchronously. Never raises for user errors."""
         manifest = request.manifest
-        harness_file = _HARNESSES.get(manifest.harness_version)
-        if harness_file is None:
+        spec = lookup_harness(manifest.runtime_id, manifest.harness_version, manifest.language)
+        if spec is None:
             return _failure(
                 request,
                 Verdict.SANDBOX_ERROR,
-                f"unknown harness version: {manifest.harness_version}",
+                f"unknown runtime/harness/language combination: "
+                f"{manifest.runtime_id} / {manifest.harness_version} / {manifest.language}",
                 error_code="unknown_harness",
             )
 
@@ -87,7 +93,7 @@ class LocalExecutor:
             )
         )
         try:
-            return self._run_in_workspace(request, workspace, harness_file)
+            return self._run_in_workspace(request, workspace, spec)
         except Exception as exc:  # a broken sandbox is a result, not a crash
             logger.exception("sandbox failure for execution %s", manifest.execution_id)
             return _failure(request, Verdict.SANDBOX_ERROR, str(exc), error_code="executor_error")
@@ -98,28 +104,39 @@ class LocalExecutor:
     # ------------------------------------------------------------------ internals
 
     def _run_in_workspace(
-        self, request: ExecutionRequest, workspace: Path, harness_file: str
+        self, request: ExecutionRequest, workspace: Path, spec: HarnessSpec
     ) -> ExecutionResult:
         manifest = request.manifest
         limits = manifest.limits
 
         payload = {
             "sourceCode": manifest.source_code,
+            # The entrypoint travels on the manifest, not in the bundle: that
+            # is what lets one bundle serve every language of a version.
+            "entrypoint": manifest.entrypoint.model_dump(by_alias=True, mode="json"),
             "testBundle": request.test_bundle.model_dump(by_alias=True, mode="json"),
             "limits": limits.model_dump(by_alias=True, mode="json"),
         }
         (workspace / "payload.json").write_text(json.dumps(payload), encoding="utf-8")
-        shutil.copyfile(Path(__file__).parent / "harness" / harness_file, workspace / "harness.py")
+        harness_name = f"harness{Path(spec.filename).suffix}"
+        shutil.copyfile(Path(__file__).parent / "harness" / spec.filename, workspace / harness_name)
 
         stdout_path = workspace / "stdout.log"
         stderr_path = workspace / "stderr.log"
+
+        interpreter = (
+            self._config.python_executable
+            if spec.memory_policy is MemoryPolicy.RLIMIT_AS
+            else self._config.node_executable
+        )
+        argv = [interpreter, *spec.build_argv(limits)]
 
         wall_timeout = (limits.wall_time_ms + _STARTUP_ALLOWANCE_MS) / 1000
         started = time.monotonic()
 
         with stdout_path.open("wb") as out, stderr_path.open("wb") as err:
             process = subprocess.Popen(  # noqa: S603 - fixed argv, no shell, no user input
-                [self._config.python_executable, "-I", "-B", "harness.py", "payload.json"],
+                argv,
                 cwd=workspace,
                 stdin=subprocess.DEVNULL,
                 stdout=out,
@@ -127,7 +144,7 @@ class LocalExecutor:
                 env=_sandbox_env(workspace),
                 start_new_session=True,
                 preexec_fn=(
-                    _rlimit_setter(limits, self._config.apply_process_limit)
+                    _rlimit_setter(limits, self._config.apply_process_limit, spec.memory_policy)
                     if self._config.apply_rlimits
                     else None
                 ),
@@ -140,38 +157,38 @@ class LocalExecutor:
                 returncode = _terminate_group(process)
 
         wall_time_ms = int((time.monotonic() - started) * 1000)
-        harness_result = _read_result(workspace / "result.json")
-
-        if harness_result is not None:
-            return _from_harness(request, harness_result, wall_time_ms)
-
-        # No structured result: the child was killed or never got that far.
         stderr_preview = _read_capped(stderr_path, limits.output_bytes)
         stdout_preview = _read_capped(stdout_path, limits.output_bytes)
 
-        if timed_out:
-            verdict, error_code = Verdict.TIME_LIMIT_EXCEEDED, "wall_timeout"
-        elif returncode == -signal.SIGXCPU:
-            verdict, error_code = Verdict.TIME_LIMIT_EXCEEDED, "cpu_timeout"
-        elif returncode == -signal.SIGXFSZ:
-            verdict, error_code = Verdict.OUTPUT_LIMIT_EXCEEDED, "file_size_limit"
-        elif returncode == -signal.SIGKILL:
-            # The kernel OOM killer and a cgroup memory limit both land here.
-            verdict, error_code = Verdict.MEMORY_LIMIT_EXCEEDED, "killed"
-        else:
-            verdict, error_code = Verdict.SANDBOX_ERROR, f"exit_{returncode}"
+        # Process outcome outranks result.json. A solution that writes a
+        # verdict and then hangs or exhausts memory must not keep the earlier
+        # verdict just because the file exists.
+        if timed_out or returncode != 0:
+            stderr_tail = _read_tail(stderr_path, _STDERR_TAIL_BYTES)
+            verdict, error_code = classify_termination(
+                returncode, timed_out, stderr_tail, spec.memory_policy
+            )
+            return ExecutionResult(
+                execution_id=manifest.execution_id,
+                attempt_number=manifest.attempt_number,
+                verdict=verdict,
+                tests_total=len(request.test_bundle.cases),
+                tests_passed=0,
+                wall_time_ms=wall_time_ms,
+                stdout_preview=stdout_preview,
+                stderr_preview=stderr_preview,
+                error_code=error_code,
+            )
 
-        return ExecutionResult(
-            execution_id=request.manifest.execution_id,
-            attempt_number=request.manifest.attempt_number,
-            verdict=verdict,
-            tests_total=len(request.test_bundle.cases),
-            tests_passed=0,
-            wall_time_ms=wall_time_ms,
-            stdout_preview=stdout_preview,
-            stderr_preview=stderr_preview,
-            error_code=error_code,
-        )
+        harness_result = _read_result(workspace / "result.json")
+        if harness_result is None:
+            return _failure(
+                request,
+                Verdict.SANDBOX_ERROR,
+                "the harness exited cleanly without writing a result",
+                error_code="missing_result",
+            )
+        return _from_harness(request, harness_result, wall_time_ms)
 
 
 def _sandbox_env(workspace: Path) -> dict[str, str]:
@@ -193,7 +210,7 @@ def _sandbox_env(workspace: Path) -> dict[str, str]:
     }
 
 
-def _rlimit_setter(limits: ExecutionLimits, apply_process_limit: bool) -> Any:
+def _rlimit_setter(limits: ExecutionLimits, apply_process_limit: bool, policy: MemoryPolicy) -> Any:
     """Build the ``preexec_fn`` that applies POSIX limits in the child."""
 
     cpu_seconds = max(1, -(-limits.cpu_time_ms // 1000))
@@ -202,10 +219,15 @@ def _rlimit_setter(limits: ExecutionLimits, apply_process_limit: bool) -> Any:
     # writing gigabytes straight to fd 1, not to enforce the user-visible limit.
     file_size = max(limits.output_bytes * 4, 1 << 20)
     processes = limits.processes
+    # V8 reserves a large virtual address space at start-up. Under RLIMIT_AS
+    # Node hangs at small budgets and aborts at moderate ones, so its memory
+    # limit is enforced by --max-old-space-size instead.
+    apply_address_space = policy is MemoryPolicy.RLIMIT_AS
 
     def apply_limits() -> None:  # pragma: no cover - runs in the forked child
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 1))
-        resource.setrlimit(resource.RLIMIT_AS, (address_space, address_space))
+        if apply_address_space:
+            resource.setrlimit(resource.RLIMIT_AS, (address_space, address_space))
         resource.setrlimit(resource.RLIMIT_FSIZE, (file_size, file_size))
         if apply_process_limit:
             resource.setrlimit(resource.RLIMIT_NPROC, (processes, processes))
@@ -242,6 +264,17 @@ def _read_capped(path: Path, limit: int) -> str:
     try:
         with path.open("rb") as handle:
             raw = handle.read(limit)
+    except OSError:
+        return ""
+    return raw.decode("utf-8", "replace")
+
+
+def _read_tail(path: Path, limit: int) -> str:
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - limit))
+            raw = handle.read()
     except OSError:
         return ""
     return raw.decode("utf-8", "replace")
