@@ -62,6 +62,15 @@ seed: ## Seed problems into PostgreSQL and upload hidden tests to Garage (idempo
 shell: ## Open a shell in the api container
 	$(COMPOSE) run --rm api bash
 
+# The runtime image deliberately carries no repository content and no pytest,
+# so validation runs in the `test` target. That is what makes this assert the
+# *pinned* Python 3.13 and Node 24 rather than whatever the host happens to have.
+.PHONY: validate-content
+validate-content: ## Execute every reference solution in the pinned sandbox runtimes
+	docker build -f infrastructure/docker/sandbox.Dockerfile --target test -t algovio-sandbox-test .
+	docker run --rm algovio-sandbox-test \
+		python -m pytest services/api/tests/test_content_validation.py -v -p no:cacheprovider
+
 # ----------------------------------------------------------------- quality
 
 .PHONY: install
