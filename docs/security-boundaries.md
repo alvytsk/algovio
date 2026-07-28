@@ -9,9 +9,13 @@ would have to be true before Algovio could execute code from strangers.
 
 ## The threat
 
-A user submits arbitrary Python and we run it. Assume the submission is hostile: it will try to
-read secrets, reach the network, exhaust CPU and memory, escape its directory, interfere with
-other submissions, and stay resident after its verdict.
+A user submits arbitrary code — Python today, TypeScript executed by Node — and we run it. Assume
+the submission is hostile: it will try to read secrets, reach the network, exhaust CPU and
+memory, escape its directory, interfere with other submissions, and stay resident after its
+verdict.
+
+Both runtimes are in scope for every control below. Where a control differs by runtime, it says
+so; nothing here is Python-specific by accident.
 
 ## What is enforced today
 
@@ -50,10 +54,9 @@ the problem they are solving, and nothing else.
 
 ### Per-execution limits (`local_runner/executor.py`)
 
-Applied to the child process before `exec`:
+Applied to the child process before `exec`, for **every** runtime:
 
 - `RLIMIT_CPU` — CPU seconds, delivering `SIGXCPU` on breach
-- `RLIMIT_AS` — address space
 - `RLIMIT_FSIZE` — maximum file size
 - `RLIMIT_NPROC` — process count (per uid, which is correct in the container)
 - `RLIMIT_CORE` — no core dumps
@@ -62,6 +65,31 @@ Applied to the child process before `exec`:
 Plus a wall-clock timeout enforced by the parent, `start_new_session=True` so the whole process
 group can be killed, stdout/stderr capped at the problem's `output_bytes`, a minimal environment
 (no inherited configuration), and workspace deletion after every execution.
+
+#### Memory is enforced per runtime
+
+`RLIMIT_AS` is **Python-only**. V8 reserves a large virtual address space at start-up, so under
+`RLIMIT_AS` Node hangs indefinitely at small budgets and aborts at moderate ones — see ADR-0007
+for the measurements. Applying it to Node would report `TIME_LIMIT_EXCEEDED` for code that never
+ran.
+
+| Runtime | Mechanism | Exactness |
+| --- | --- | --- |
+| `python-3.13-v1` | `RLIMIT_AS` at the problem's `memory_bytes` | Exact |
+| `node-24-v1` | `--max-old-space-size` at `memory_bytes − 64 MiB` | **Approximate** |
+
+Old space is not RSS, so a Node solution can exceed its declared budget in total footprint
+without V8 noticing. The container's `mem_limit` cgroup is the hard backstop; an exact
+per-execution boundary is deferred to the Firecracker work in ADR-0005. Content validation
+refuses a Node runtime below 192 MiB so the hang case cannot be authored.
+
+#### The TypeScript `vm` context is not a sandbox
+
+The TypeScript harness evaluates user code in a fresh `node:vm` context with its own intrinsics,
+a frozen bounded `console`, no `process`, no `require`, no timers and code generation disabled.
+That is **harness integrity**, not isolation: `vm` escapes are known and Node documents the API
+as unsuitable for untrusted code. It stops a solution from corrupting the checker that judges it.
+The security boundary remains the container, and in production a Firecracker microVM.
 
 ### Limits are server-controlled
 

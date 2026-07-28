@@ -13,3 +13,4 @@ An ADR is immutable once accepted. If a decision changes, add a new ADR that sup
 | [0004](0004-garage-object-storage.md) | Garage for object storage | Accepted |
 | [0005](0005-local-sandbox-and-firecracker-roadmap.md) | A development-only local sandbox, with Firecracker as the roadmap | Accepted |
 | [0006](0006-sandbox-job-spool-ipc.md) | A file spool as the dispatcher ↔ sandbox channel | Accepted |
+| [0007](0007-multi-language-execution.md) | Multi-language execution through a runtime capability registry | Accepted |
