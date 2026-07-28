@@ -17,15 +17,16 @@ Each test gets its own empty database file; there is no shared state to leak.
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from algovio_contracts import ExecutionMode
-from algovio_problem_schema import load_problem
+from algovio_contracts import ExecutionMode, Language
+from algovio_problem_schema import LoadedProblem, load_problem
 from app.config import Settings, get_settings
 from app.infrastructure.database import session as session_module
 from app.infrastructure.redis.events import InMemoryEventBus
@@ -158,3 +159,61 @@ async def client(settings: Settings, database: None) -> AsyncIterator[AsyncClien
 @pytest.fixture
 def reference_solution() -> str:
     return (TWO_SUM_DIR / "reference.py").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def loaded_two_sum() -> LoadedProblem:
+    return load_problem(TWO_SUM_DIR)
+
+
+# The seed tests need content that differs from `content/problems/two-sum` in
+# exactly one execution-affecting way. Editing files on disk would make those
+# tests order-dependent, so they copy the loaded value instead.
+
+
+@pytest.fixture
+def mutate_solution() -> Callable[..., LoadedProblem]:
+    """Copy a loaded problem with one field of one solution changed."""
+
+    def factory(
+        loaded: LoadedProblem,
+        language: Language,
+        *,
+        starter_code: str | None = None,
+        **manifest_changes: object,
+    ) -> LoadedProblem:
+        solution = loaded.solutions[language]
+        replaced = replace(
+            solution,
+            manifest=(
+                solution.manifest.model_copy(update=manifest_changes)
+                if manifest_changes
+                else solution.manifest
+            ),
+            starter_code=solution.starter_code if starter_code is None else starter_code,
+        )
+        return replace(loaded, solutions={**loaded.solutions, language: replaced})
+
+    return factory
+
+
+@pytest.fixture
+def drop_solution() -> Callable[[LoadedProblem, Language], LoadedProblem]:
+    def factory(loaded: LoadedProblem, language: Language) -> LoadedProblem:
+        remaining = {k: v for k, v in loaded.solutions.items() if k is not language}
+        return replace(loaded, solutions=remaining)
+
+    return factory
+
+
+@pytest.fixture
+def mutate_limits() -> Callable[..., LoadedProblem]:
+    """Change the problem's *baseline* limits, which every solution inherits."""
+
+    def factory(loaded: LoadedProblem, **changes: int) -> LoadedProblem:
+        manifest = loaded.manifest.model_copy(
+            update={"limits": loaded.manifest.limits.model_copy(update=changes)}
+        )
+        return replace(loaded, manifest=manifest)
+
+    return factory

@@ -147,6 +147,13 @@ class TestBundleStore:
         self._cache[ref] = bundle
         return bundle
 
+    async def get_if_exists(self, ref: str) -> TestBundle | None:
+        """Read a bundle, or ``None`` when the key is absent."""
+        try:
+            return await self.get(ref)
+        except ObjectStorageError:
+            return None
+
     async def put(self, ref: str, bundle: TestBundle) -> None:
         await self._storage.put_json(ref, bundle.model_dump(by_alias=True, mode="json"))
         self._cache[ref] = bundle
