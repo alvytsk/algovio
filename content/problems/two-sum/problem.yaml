@@ -3,7 +3,7 @@ slug: two-sum
 title: Two Sum
 difficulty: easy
 status: published
-version: 2
+version: 3
 
 patterns:
   - hash-map-lookup
@@ -26,10 +26,9 @@ solutions:
     runtime: python-3.13-v1
     harness: python-function-v1
     entrypoint:
-      class: Solution
-      method: two_sum
+      function: two_sum
       params: [nums, target]
-    signature: "def two_sum(self, nums: list[int], target: int) -> list[int]"
+    signature: "def two_sum(nums: list[int], target: int) -> list[int]"
     starter: starter.py
     reference: reference.py
 
@@ -37,8 +36,7 @@ solutions:
     runtime: node-24-v1
     harness: typescript-function-v1
     entrypoint:
-      class: Solution
-      method: twoSum
+      function: twoSum
       params: [nums, target]
     signature: "twoSum(nums: number[], target: number): number[]"
     starter: starter.ts

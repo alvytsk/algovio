@@ -51,14 +51,13 @@ class ExecutionLimits(ContractModel):
 class EntrypointSpec(ContractModel):
     """Which callable the harness must invoke."""
 
-    class_name: str = Field(alias="class", min_length=1)
-    method: str = Field(min_length=1)
+    function: str = Field(min_length=1)
     params: tuple[str, ...] = ()
     """Ordered parameter names.
 
-    Required by harnesses that invoke positionally (TypeScript). The Python
-    harness binds by keyword and tolerates an empty tuple, which is what rows
-    migrated from the v1 schema carry.
+    Both harnesses invoke positionally, so only the order is load-bearing at
+    execution time. Content authoring is what keeps the names meaningful: the
+    loader checks them against every test case's arguments.
     """
 
 

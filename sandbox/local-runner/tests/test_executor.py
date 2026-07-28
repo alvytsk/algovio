@@ -16,55 +16,48 @@ from local_runner.executor import LocalExecutor
 MakeRequest = Callable[..., ExecutionRequest]
 
 WRONG_ANSWER = """
-class Solution:
-    def two_sum(self, nums, target):
-        return [0, 1]
-"""
-
-SYNTAX_ERROR = """
-class Solution
-    def two_sum(self, nums, target):
-        return [0, 1]
-"""
-
-RUNTIME_ERROR = """
-class Solution:
-    def two_sum(self, nums, target):
-        raise ValueError("deliberate failure")
-"""
-
-INFINITE_LOOP = """
-class Solution:
-    def two_sum(self, nums, target):
-        while True:
-            pass
-"""
-
-EXCESSIVE_STDOUT = """
-class Solution:
-    def two_sum(self, nums, target):
-        for _ in range(200_000):
-            print("x" * 512)
-        return [0, 1]
-"""
-
-MISSING_CLASS = """
 def two_sum(nums, target):
     return [0, 1]
 """
 
+SYNTAX_ERROR = """
+def two_sum(nums, target)
+    return [0, 1]
+"""
+
+RUNTIME_ERROR = """
+def two_sum(nums, target):
+    raise ValueError("deliberate failure")
+"""
+
+INFINITE_LOOP = """
+def two_sum(nums, target):
+    while True:
+        pass
+"""
+
+EXCESSIVE_STDOUT = """
+def two_sum(nums, target):
+    for _ in range(200_000):
+        print("x" * 512)
+    return [0, 1]
+"""
+
+MISSING_ENTRYPOINT = """
+def twoSum(nums, target):
+    return [0, 1]
+"""
+
 RETURNS_SAME_INDEX_TWICE = """
-class Solution:
-    def two_sum(self, nums, target):
-        return [0, 0]
+def two_sum(nums, target):
+    return [0, 0]
 """
 
 MEMORY_HOG = """
-class Solution:
-    def two_sum(self, nums, target):
-        blocks = []
-        while True:
-            blocks.append(bytearray(8 * 1024 * 1024))
+def two_sum(nums, target):
+    blocks = []
+    while True:
+        blocks.append(bytearray(8 * 1024 * 1024))
 """
 
 
@@ -134,14 +127,13 @@ def test_excessive_stdout_is_capped(
     assert len(result.stdout_preview.encode()) <= limits.output_bytes
 
 
-def test_missing_entrypoint_class_is_a_runtime_error(
+def test_a_missing_function_is_a_runtime_error(
     executor: LocalExecutor, make_request: MakeRequest
 ) -> None:
-    result = executor.execute(make_request(MISSING_CLASS))
+    result = executor.execute(make_request(MISSING_ENTRYPOINT))
 
     assert result.verdict is Verdict.RUNTIME_ERROR
     assert result.error_code == "missing_entrypoint"
-    assert "Solution" in result.stderr_preview
 
 
 def test_checker_rejects_a_repeated_index(
@@ -159,13 +151,12 @@ def test_any_valid_index_pair_is_accepted(
 ) -> None:
     """Index order must not matter, and a solution need not match `expected`."""
     reversed_indices = """
-class Solution:
-    def two_sum(self, nums, target):
-        for i in range(len(nums)):
-            for j in range(len(nums)):
-                if i != j and nums[i] + nums[j] == target:
-                    return [j, i]
-        return []
+def two_sum(nums, target):
+    for i in range(len(nums)):
+        for j in range(len(nums)):
+            if i != j and nums[i] + nums[j] == target:
+                return [j, i]
+    return []
 """
     result = executor.execute(make_request(reversed_indices))
 
@@ -223,12 +214,11 @@ def test_a_result_written_before_a_timeout_does_not_win(
     looking at how the child exited.
     """
     source = """
-class Solution:
-    def two_sum(self, nums, target):
-        import time
+def two_sum(nums, target):
+    import time
 
-        time.sleep(30)
-        return [0, 1]
+    time.sleep(30)
+    return [0, 1]
 """
     request = make_request(source, overrides=limits.model_copy(update={"wall_time_ms": 500}))
 

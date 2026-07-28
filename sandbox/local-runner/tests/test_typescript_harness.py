@@ -15,59 +15,51 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 MakeRequest = Callable[..., ExecutionRequest]
 
 ACCEPTED = """
-class Solution {
-  twoSum(nums: number[], target: number): number[] {
-    const seen = new Map<number, number>();
-    for (let i = 0; i < nums.length; i++) {
-      const found = seen.get(target - nums[i]);
-      if (found !== undefined) return [found, i];
-      seen.set(nums[i], i);
-    }
-    return [];
+function twoSum(nums: number[], target: number): number[] {
+  const seen = new Map<number, number>();
+  for (let i = 0; i < nums.length; i++) {
+    const found = seen.get(target - nums[i]);
+    if (found !== undefined) return [found, i];
+    seen.set(nums[i], i);
   }
+  return [];
 }
 """
 
-WRONG_ANSWER = "class Solution { twoSum(nums: number[], t: number): number[] { return [0, 1]; } }"
+WRONG_ANSWER = "function twoSum(nums: number[], t: number): number[] { return [0, 1]; }"
 
-SYNTAX_ERROR = "class Solution { twoSum(nums: number[] { return []; } }"
+SYNTAX_ERROR = "function twoSum(nums: number[] { return []; }"
 
-NON_ERASABLE = "enum Direction { Up } class Solution { twoSum(): number[] { return []; } }"
+NON_ERASABLE = "enum Direction { Up } function twoSum(): number[] { return []; }"
 
 RUNTIME_ERROR = """
-class Solution {
-  twoSum(nums: number[], target: number): number[] {
-    throw new Error("deliberate failure");
-  }
+function twoSum(nums: number[], target: number): number[] {
+  throw new Error("deliberate failure");
 }
 """
 
 ASYNC_SOLUTION = """
-class Solution {
-  async twoSum(nums: number[], target: number): Promise<number[]> {
-    const seen = new Map<number, number>();
-    for (let i = 0; i < nums.length; i++) {
-      const found = seen.get(target - nums[i]);
-      if (found !== undefined) return [found, i];
-      seen.set(nums[i], i);
-    }
-    return [];
+async function twoSum(nums: number[], target: number): Promise<number[]> {
+  const seen = new Map<number, number>();
+  for (let i = 0; i < nums.length; i++) {
+    const found = seen.get(target - nums[i]);
+    if (found !== undefined) return [found, i];
+    seen.set(nums[i], i);
   }
+  return [];
 }
 """
 
-MISSING_CLASS = "function twoSum(nums: number[], t: number): number[] { return [0, 1]; }"
+MISSING_ENTRYPOINT = "function solve(nums: number[], t: number): number[] { return [0, 1]; }"
 
 EXCESSIVE_STDOUT = """
-class Solution {
-  twoSum(nums: number[], target: number): number[] {
-    for (let i = 0; i < 200000; i++) console.log("x".repeat(512));
-    return [0, 1];
-  }
+function twoSum(nums: number[], target: number): number[] {
+  for (let i = 0; i < 200000; i++) console.log("x".repeat(512));
+  return [0, 1];
 }
 """
 
-INFINITE_LOOP = "class Solution { twoSum(): number[] { for (;;) {} } }"
+INFINITE_LOOP = "function twoSum(): number[] { for (;;) {} }"
 
 
 def test_accepted(ts_executor: LocalExecutor, make_ts_request: MakeRequest) -> None:
@@ -115,10 +107,10 @@ def test_an_async_solution_is_awaited(
     assert ts_executor.execute(make_ts_request(ASYNC_SOLUTION)).verdict is Verdict.ACCEPTED
 
 
-def test_a_missing_class_is_reported(
+def test_a_missing_function_is_reported(
     ts_executor: LocalExecutor, make_ts_request: MakeRequest
 ) -> None:
-    result = ts_executor.execute(make_ts_request(MISSING_CLASS))
+    result = ts_executor.execute(make_ts_request(MISSING_ENTRYPOINT))
 
     assert result.verdict is Verdict.RUNTIME_ERROR
     assert result.error_code == "missing_entrypoint"
@@ -146,7 +138,7 @@ def test_an_infinite_loop_times_out(
 def test_eval_is_unavailable_in_the_context(
     ts_executor: LocalExecutor, make_ts_request: MakeRequest
 ) -> None:
-    source = 'class Solution { twoSum(): number[] { return eval("[0,1]"); } }'
+    source = 'function twoSum(): number[] { return eval("[0,1]"); }'
 
     assert ts_executor.execute(make_ts_request(source)).verdict is Verdict.RUNTIME_ERROR
 

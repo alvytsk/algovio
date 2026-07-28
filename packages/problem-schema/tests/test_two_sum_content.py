@@ -15,8 +15,8 @@ def test_two_sum_offers_both_languages() -> None:
     assert set(loaded.solutions) == {Language.PYTHON, Language.TYPESCRIPT}
 
 
-def test_two_sum_is_at_version_two() -> None:
-    assert load_problem(TWO_SUM).manifest.version == 2
+def test_two_sum_is_at_version_three() -> None:
+    assert load_problem(TWO_SUM).manifest.version == 3
 
 
 def test_typescript_gets_enough_memory_for_node() -> None:

@@ -31,10 +31,16 @@ def test_typescript_is_a_language() -> None:
 
 
 def test_entrypoint_carries_ordered_params() -> None:
-    spec = EntrypointSpec.model_validate(
-        {"class": "Solution", "method": "twoSum", "params": ["nums", "target"]}
-    )
+    spec = EntrypointSpec.model_validate({"function": "twoSum", "params": ["nums", "target"]})
+    assert spec.function == "twoSum"
     assert spec.params == ("nums", "target")
+
+
+def test_entrypoint_no_longer_accepts_a_class() -> None:
+    with pytest.raises(ValidationError):
+        EntrypointSpec.model_validate(
+            {"class": "Solution", "method": "twoSum", "params": ["nums", "target"]}
+        )
 
 
 def test_bundle_rejects_version_one() -> None:
@@ -54,7 +60,7 @@ def test_bundle_no_longer_accepts_entrypoint() -> None:
             {
                 "bundleVersion": 2,
                 "checker": "exact",
-                "entrypoint": {"class": "Solution", "method": "two_sum"},
+                "entrypoint": {"function": "two_sum"},
                 "cases": [{"id": "a", "args": {"n": 1}, "expected": 1}],
             }
         )

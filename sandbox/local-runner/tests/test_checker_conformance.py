@@ -84,9 +84,8 @@ def _python_source(rows: list[dict[str, Any]], params: list[str]) -> str:
     return (
         f"import json\n"
         f"TABLE = json.loads({json.dumps(table)})\n"
-        f"class Solution:\n"
-        f"    def solve(self, {signature}):\n"
-        f"        return TABLE[json.dumps([{signature}], separators=(',', ':'))]\n"
+        f"def solve({signature}):\n"
+        f"    return TABLE[json.dumps([{signature}], separators=(',', ':'))]\n"
     )
 
 
@@ -95,10 +94,8 @@ def _typescript_source(rows: list[dict[str, Any]], params: list[str]) -> str:
     table = json.dumps(_lookup(rows, params), separators=COMPACT)
     return (
         f"const TABLE: Record<string, unknown> = {table};\n"
-        f"class Solution {{\n"
-        f"  solve({signature}): unknown {{\n"
-        f"    return TABLE[JSON.stringify([{', '.join(params)}])];\n"
-        f"  }}\n"
+        f"function solve({signature}): unknown {{\n"
+        f"  return TABLE[JSON.stringify([{', '.join(params)}])];\n"
         f"}}\n"
     )
 
@@ -156,7 +153,7 @@ def conformance_runner(tmp_path: Path) -> ConformanceRunner:
                     # TypeScript call and the keyword Python call agree on which
                     # value is which.
                     entrypoint=EntrypointSpec.model_validate(
-                        {"class": "Solution", "method": "solve", "params": params}
+                        {"function": "solve", "params": params}
                     ),
                     limits=ExecutionLimits(
                         cpu_time_ms=2000,

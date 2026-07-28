@@ -31,7 +31,7 @@ MANIFEST: dict[str, Any] = {
         "python": {
             "runtime": "python-3.13-v1",
             "harness": "python-function-v1",
-            "entrypoint": {"class": "Solution", "method": "solve", "params": ["a", "b"]},
+            "entrypoint": {"function": "solve", "params": ["a", "b"]},
             "signature": "def solve(self, a: int, b: int) -> int",
             "starter": "starter.py",
             "reference": "reference.py",
@@ -51,12 +51,8 @@ def write_problem(
     (directory / "statement.md").write_text("# Sample", encoding="utf-8")
     (directory / "tests.public.json").write_text(json.dumps(CASES), encoding="utf-8")
     (directory / "tests.hidden.json").write_text(json.dumps(CASES), encoding="utf-8")
-    (directory / "starter.py").write_text(
-        "class Solution:\n    def solve(self, a, b): ...\n", encoding="utf-8"
-    )
-    (directory / "reference.py").write_text(
-        "class Solution:\n    def solve(self, a, b): return a + b\n", encoding="utf-8"
-    )
+    (directory / "starter.py").write_text("def solve(a, b): ...\n", encoding="utf-8")
+    (directory / "reference.py").write_text("def solve(a, b): return a + b\n", encoding="utf-8")
     for name, content in (extra_files or {}).items():
         (directory / name).write_text(content, encoding="utf-8")
     return directory
@@ -79,7 +75,7 @@ def test_per_language_limits_override_merges_over_the_baseline(tmp_path: Path) -
     manifest["solutions"]["typescript"] = {
         "runtime": "node-24-v1",
         "harness": "typescript-function-v1",
-        "entrypoint": {"class": "Solution", "method": "solve", "params": ["a", "b"]},
+        "entrypoint": {"function": "solve", "params": ["a", "b"]},
         "signature": "solve(a: number, b: number): number",
         "starter": "starter.ts",
         "reference": "reference.ts",
@@ -89,10 +85,8 @@ def test_per_language_limits_override_merges_over_the_baseline(tmp_path: Path) -
         tmp_path,
         manifest,
         extra_files={
-            "starter.ts": "class Solution { solve(a: number, b: number): number { return 0; } }",
-            "reference.ts": (
-                "class Solution { solve(a: number, b: number): number { return a + b; } }"
-            ),
+            "starter.ts": "function solve(a: number, b: number): number { return 0; }",
+            "reference.ts": ("function solve(a: number, b: number): number { return a + b; }"),
         },
     )
     loaded = load_problem(directory)
@@ -135,7 +129,7 @@ def test_rejects_a_node_budget_below_the_minimum(tmp_path: Path) -> None:
     manifest["solutions"]["typescript"] = {
         "runtime": "node-24-v1",
         "harness": "typescript-function-v1",
-        "entrypoint": {"class": "Solution", "method": "solve", "params": ["a", "b"]},
+        "entrypoint": {"function": "solve", "params": ["a", "b"]},
         "signature": "solve(a: number, b: number): number",
         "starter": "starter.ts",
         "reference": "reference.ts",
@@ -144,10 +138,8 @@ def test_rejects_a_node_budget_below_the_minimum(tmp_path: Path) -> None:
         tmp_path,
         manifest,
         extra_files={
-            "starter.ts": "class Solution { solve(a: number, b: number): number { return 0; } }",
-            "reference.ts": (
-                "class Solution { solve(a: number, b: number): number { return a + b; } }"
-            ),
+            "starter.ts": "function solve(a: number, b: number): number { return 0; }",
+            "reference.ts": ("function solve(a: number, b: number): number { return a + b; }"),
         },
     )
     with pytest.raises(ProblemContentError, match="192"):
@@ -159,7 +151,7 @@ def test_rejects_an_unknown_runtime(tmp_path: Path) -> None:
     manifest["solutions"]["typescript"] = {
         "runtime": "bun-1-v1",
         "harness": "typescript-function-v1",
-        "entrypoint": {"class": "Solution", "method": "solve", "params": ["a", "b"]},
+        "entrypoint": {"function": "solve", "params": ["a", "b"]},
         "signature": "solve(a: number, b: number): number",
         "starter": "starter.ts",
         "reference": "reference.ts",
@@ -168,10 +160,8 @@ def test_rejects_an_unknown_runtime(tmp_path: Path) -> None:
         tmp_path,
         manifest,
         extra_files={
-            "starter.ts": "class Solution { solve(a: number, b: number): number { return 0; } }",
-            "reference.ts": (
-                "class Solution { solve(a: number, b: number): number { return a + b; } }"
-            ),
+            "starter.ts": "function solve(a: number, b: number): number { return 0; }",
+            "reference.ts": ("function solve(a: number, b: number): number { return a + b; }"),
         },
     )
     with pytest.raises(ProblemContentError, match="bun-1-v1"):
@@ -186,7 +176,7 @@ def test_rejects_a_runtime_id_that_merely_resembles_node(tmp_path: Path) -> None
     manifest["solutions"]["typescript"] = {
         "runtime": "node24-v1",
         "harness": "typescript-function-v1",
-        "entrypoint": {"class": "Solution", "method": "solve", "params": ["a", "b"]},
+        "entrypoint": {"function": "solve", "params": ["a", "b"]},
         "signature": "solve(a: number, b: number): number",
         "starter": "starter.ts",
         "reference": "reference.ts",
@@ -195,10 +185,8 @@ def test_rejects_a_runtime_id_that_merely_resembles_node(tmp_path: Path) -> None
         tmp_path,
         manifest,
         extra_files={
-            "starter.ts": "class Solution { solve(a: number, b: number): number { return 0; } }",
-            "reference.ts": (
-                "class Solution { solve(a: number, b: number): number { return a + b; } }"
-            ),
+            "starter.ts": "function solve(a: number, b: number): number { return 0; }",
+            "reference.ts": ("function solve(a: number, b: number): number { return a + b; }"),
         },
     )
     with pytest.raises(ProblemContentError, match="node24-v1"):

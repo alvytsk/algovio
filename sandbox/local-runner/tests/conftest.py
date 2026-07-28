@@ -84,7 +84,7 @@ def make_request(
         harness_version: str = "python-function-v1",
         entrypoint: EntrypointSpec | None = None,
     ) -> ExecutionRequest:
-        default_method = "two_sum" if language is Language.PYTHON else "twoSum"
+        default_function = "two_sum" if language is Language.PYTHON else "twoSum"
         return ExecutionRequest(
             manifest=ExecutionManifest(
                 execution_id=uuid4(),
@@ -99,11 +99,7 @@ def make_request(
                 harness_version=harness_version,
                 entrypoint=entrypoint
                 or EntrypointSpec.model_validate(
-                    {
-                        "class": "Solution",
-                        "method": default_method,
-                        "params": ["nums", "target"],
-                    }
+                    {"function": default_function, "params": ["nums", "target"]}
                 ),
                 limits=overrides or limits,
             ),
@@ -163,7 +159,7 @@ def make_ts_request(
                 test_bundle_ref="problems/two-sum/v2/tests.public.json",
                 harness_version="typescript-function-v1",
                 entrypoint=EntrypointSpec.model_validate(
-                    {"class": "Solution", "method": "twoSum", "params": ["nums", "target"]}
+                    {"function": "twoSum", "params": ["nums", "target"]}
                 ),
                 limits=overrides or ts_limits,
             ),

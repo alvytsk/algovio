@@ -221,8 +221,7 @@ function formatError(error: unknown): string {
 }
 
 interface Entrypoint {
-  class: string;
-  method: string;
+  function: string;
   params: string[];
 }
 
@@ -274,9 +273,9 @@ async function run(payload: Payload): Promise<Record<string, unknown>> {
     return finish(VERDICT_RUNTIME_ERROR, `unknown_checker:${bundle.checker}`);
   }
 
-  const className = payload.entrypoint.class;
-  if (!IDENTIFIER.test(className)) {
-    stderr.write(`'${className}' is not a valid class name\n`);
+  const functionName = payload.entrypoint.function;
+  if (!IDENTIFIER.test(functionName)) {
+    stderr.write(`'${functionName}' is not a valid function name\n`);
     return finish(VERDICT_RUNTIME_ERROR, 'missing_entrypoint');
   }
 
@@ -309,16 +308,16 @@ async function run(payload: Payload): Promise<Record<string, unknown>> {
     { codeGeneration: { strings: false, wasm: false } },
   );
 
-  let SolutionClass: unknown;
+  let entryFn: unknown;
   try {
     // `filename` is what makes a thrown error report solution.ts:<line>. Type
     // stripping replaces types with spaces, so positions stay accurate.
     //
     // `typeof` rather than a bare reference: a solution that never declares
-    // the class must reach the missing-entrypoint branch below, not a
+    // the function must reach the missing-entrypoint branch below, not a
     // ReferenceError that reads like a crash.
-    SolutionClass = new Script(
-      `${js}\n;(typeof ${className} === 'undefined' ? undefined : ${className});`,
+    entryFn = new Script(
+      `${js}\n;(typeof ${functionName} === 'undefined' ? undefined : ${functionName});`,
       { filename: 'solution.ts' },
     ).runInContext(context);
   } catch (error) {
@@ -329,12 +328,12 @@ async function run(payload: Payload): Promise<Record<string, unknown>> {
     return finish(VERDICT_RUNTIME_ERROR, 'import_error');
   }
 
-  if (typeof SolutionClass !== 'function') {
-    stderr.write(`no class named '${className}' was defined\n`);
+  if (typeof entryFn !== 'function') {
+    stderr.write(`no function named '${functionName}' was defined\n`);
     return finish(VERDICT_RUNTIME_ERROR, 'missing_entrypoint');
   }
 
-  const { method, params } = payload.entrypoint;
+  const { params } = payload.entrypoint;
 
   for (const testCase of bundle.cases) {
     const hidden = Boolean(testCase.hidden);
@@ -342,18 +341,9 @@ async function run(payload: Payload): Promise<Record<string, unknown>> {
     const caseStarted = process.hrtime.bigint();
     let actual: unknown;
     try {
-      const instance = new (SolutionClass as new () => Record<string, unknown>)();
-      const fn = instance[method];
-      if (typeof fn !== 'function') {
-        stderr.write(`'${className}' has no method '${method}'\n`);
-        return finish(VERDICT_RUNTIME_ERROR, 'missing_entrypoint');
-      }
-      // Awaited, so an `async` method works rather than returning a Promise
-      // the checker would reject.
-      actual = await (fn as (...a: unknown[]) => unknown).apply(
-        instance,
-        params.map((name) => args[name]),
-      );
+      // Awaited, so an `async` entrypoint works rather than returning a
+      // Promise the checker would reject.
+      actual = await (entryFn as (...a: unknown[]) => unknown)(...params.map((name) => args[name]));
     } catch (error) {
       cases.push(caseResult(testCase, hidden, false, formatError(error), caseStarted));
       return finish(VERDICT_RUNTIME_ERROR, 'exception');

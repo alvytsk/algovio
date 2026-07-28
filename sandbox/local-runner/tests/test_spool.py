@@ -19,14 +19,13 @@ from local_runner.spool import ContractMismatchError, SpoolLayout, spool_key
 MakeRequest = Callable[..., ExecutionRequest]
 
 TRIVIAL = """
-class Solution:
-    def two_sum(self, nums, target):
-        seen = {}
-        for i, v in enumerate(nums):
-            if target - v in seen:
-                return [seen[target - v], i]
-            seen[v] = i
-        return []
+def two_sum(nums, target):
+    seen = {}
+    for i, v in enumerate(nums):
+        if target - v in seen:
+            return [seen[target - v], i]
+        seen[v] = i
+    return []
 """
 
 
