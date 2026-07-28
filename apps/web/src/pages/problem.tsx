@@ -1,11 +1,12 @@
-import type { ProblemDetail } from '@algovio/contracts';
+import type { Language, ProblemDetail, ProblemSolution } from '@algovio/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Markdown } from '@/components/markdown';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
-import { useEditorStore } from '@/features/editor/editor-store';
+import { draftKey, useEditorStore } from '@/features/editor/editor-store';
+import { LanguageSwitcher } from '@/features/editor/language-switcher';
 import { ResultPanel } from '@/features/submissions/result-panel';
 import { SubmissionHistory } from '@/features/submissions/submission-history';
 import { useExecution } from '@/features/submissions/use-execution';
@@ -38,21 +39,46 @@ export function ProblemPage({ slug }: { slug: string }) {
     );
   }
 
-  return <ProblemWorkspace problem={problem.data} />;
+  // Split here rather than indexing inside the workspace: the contract says a
+  // detail carries at least one solution, and this is where that becomes a
+  // type the workspace can rely on instead of an assumption.
+  const [first, ...rest] = problem.data.solutions;
+  if (!first) {
+    return (
+      <p className="px-6 py-10 text-sm text-fail-400">
+        <span className="font-mono">{slug}</span> has no solution configured.
+      </p>
+    );
+  }
+
+  return <ProblemWorkspace problem={problem.data} solutions={[first, ...rest]} />;
 }
 
-function ProblemWorkspace({ problem }: { problem: ProblemDetail }) {
-  const draft = useEditorStore((state) => state.drafts[problem.slug]);
+/** `.ts` and `.py` so Monaco's model path matches what the language is. */
+const SOURCE_EXTENSION: Record<Language, string> = { python: 'py', typescript: 'ts' };
+
+interface ProblemWorkspaceProps {
+  problem: ProblemDetail;
+  solutions: [ProblemSolution, ...ProblemSolution[]];
+}
+
+function ProblemWorkspace({ problem, solutions }: ProblemWorkspaceProps) {
+  const [language, setLanguage] = useState<Language>(solutions[0].language);
+  // Derived from the same rows the switcher offers, so the two cannot drift.
+  const languages = solutions.map((candidate) => candidate.language);
+  const solution = solutions.find((candidate) => candidate.language === language) ?? solutions[0];
+
+  const draft = useEditorStore((state) => state.drafts[draftKey(problem.slug, language)]);
   const setDraft = useEditorStore((state) => state.setDraft);
   const clearDraft = useEditorStore((state) => state.clearDraft);
   const { state, busy, start } = useExecution(problem.slug);
 
-  // First visit to a problem starts from its starter code, not an empty file.
+  // First visit to a problem in a language starts from its starter code.
   useEffect(() => {
-    if (draft === undefined) setDraft(problem.slug, problem.starterCode);
-  }, [draft, problem.slug, problem.starterCode, setDraft]);
+    if (draft === undefined) setDraft(problem.slug, language, solution.starterCode);
+  }, [draft, problem.slug, language, solution.starterCode, setDraft]);
 
-  const sourceCode = draft ?? problem.starterCode;
+  const sourceCode = draft ?? solution.starterCode;
 
   return (
     <div className="grid min-h-[calc(100vh-3.5rem)] grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
@@ -136,23 +162,32 @@ function ProblemWorkspace({ problem }: { problem: ProblemDetail }) {
 
       <section className="flex min-w-0 flex-col lg:max-h-[calc(100vh-3.5rem)]">
         <div className="flex flex-wrap items-center gap-3 border-b border-graphite-800 px-4 py-2.5">
-          <LanguageSelect languages={problem.languages} />
+          <LanguageSwitcher
+            languages={languages}
+            value={language}
+            onChange={setLanguage}
+            disabled={busy}
+          />
 
           <div className="ml-auto flex items-center gap-2">
             <StatusReadout state={state} />
             <Button
               variant="outline"
               size="sm"
-              onClick={() => start('run', sourceCode)}
+              onClick={() => start('run', sourceCode, language)}
               disabled={busy}
             >
               Run
             </Button>
-            <Button size="sm" onClick={() => start('submit', sourceCode)} disabled={busy}>
+            <Button size="sm" onClick={() => start('submit', sourceCode, language)} disabled={busy}>
               Submit
             </Button>
           </div>
         </div>
+
+        <p className="truncate border-b border-graphite-800 px-4 py-1.5 font-mono text-[11px] text-graphite-500">
+          {solution.signature}
+        </p>
 
         <div className="min-h-[320px] flex-1 border-b border-graphite-800">
           <Suspense
@@ -160,7 +195,9 @@ function ProblemWorkspace({ problem }: { problem: ProblemDetail }) {
           >
             <CodeEditor
               value={sourceCode}
-              onChange={(next) => setDraft(problem.slug, next)}
+              onChange={(next) => setDraft(problem.slug, language, next)}
+              language={language}
+              path={`/problems/${problem.slug}/solution.${SOURCE_EXTENSION[language]}`}
               readOnly={busy}
             />
           </Suspense>
@@ -172,7 +209,7 @@ function ProblemWorkspace({ problem }: { problem: ProblemDetail }) {
               <CardTitle>Result</CardTitle>
               <button
                 type="button"
-                onClick={() => clearDraft(problem.slug)}
+                onClick={() => clearDraft(problem.slug, language)}
                 className="font-mono text-[11px] text-graphite-500 hover:text-solder-400"
               >
                 reset code
@@ -195,29 +232,5 @@ function ProblemWorkspace({ problem }: { problem: ProblemDetail }) {
         </div>
       </section>
     </div>
-  );
-}
-
-/**
- * Python is the only runtime today. The control exists so the choice is
- * visible and so adding a language later does not change the layout.
- */
-function LanguageSelect({ languages }: { languages: string[] }) {
-  return (
-    <label className="flex items-center gap-2 font-mono text-[11px] text-graphite-500">
-      <span className="uppercase tracking-[0.16em]">lang</span>
-      <select
-        className="rounded-sm border border-graphite-700 bg-graphite-850 px-2 py-1 text-graphite-200"
-        value={languages[0] ?? 'python'}
-        disabled={languages.length < 2}
-        onChange={() => undefined}
-      >
-        {languages.map((language) => (
-          <option key={language} value={language}>
-            {language === 'python' ? 'Python 3.13' : language}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }

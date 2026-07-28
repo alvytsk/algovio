@@ -21,6 +21,18 @@ vi.mock('@/features/editor/code-editor', () => ({
   ),
 }));
 
+const PYTHON_SOLUTION = {
+  language: 'python',
+  signature: 'def two_sum(self, nums: list[int], target: int) -> list[int]',
+  starterCode: 'class Solution:\n    def two_sum(self, nums, target):\n        pass\n',
+};
+
+const TYPESCRIPT_SOLUTION = {
+  language: 'typescript',
+  signature: 'twoSum(nums: number[], target: number): number[]',
+  starterCode: 'class Solution {\n  twoSum(nums: number[], target: number): number[] {\n  }\n}\n',
+};
+
 const PROBLEM = {
   id: '11111111-1111-4111-8111-111111111111',
   slug: 'two-sum',
@@ -34,12 +46,13 @@ const PROBLEM = {
   examples: [{ input: 'nums = [2, 7], target = 9', output: '[0, 1]', explanation: null }],
   constraints: ['2 <= len(nums) <= 10^4'],
   problemVersionId: '22222222-2222-4222-8222-222222222222',
-  version: 1,
-  signature: 'def two_sum(self, nums: list[int], target: int) -> list[int]',
-  starterCode: 'class Solution:\n    def two_sum(self, nums, target):\n        pass\n',
-  languages: ['python'],
+  version: 2,
+  languages: ['python', 'typescript'],
+  solutions: [PYTHON_SOLUTION, TYPESCRIPT_SOLUTION],
   publicTestCount: 3,
 };
+
+const PYTHON_ONLY = { ...PROBLEM, languages: ['python'], solutions: [PYTHON_SOLUTION] };
 
 const ACCEPTED = {
   submissionId: '33333333-3333-4333-8333-333333333333',
@@ -49,7 +62,7 @@ const ACCEPTED = {
 
 let posted: { url: string; body: unknown }[] = [];
 
-function stubFetch() {
+function stubFetch(problem: unknown = PROBLEM) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -64,7 +77,7 @@ function stubFetch() {
         posted.push({ url, body: JSON.parse(String(init.body)) });
         return json(ACCEPTED);
       }
-      if (url.endsWith('/problems/two-sum')) return json(PROBLEM);
+      if (url.endsWith('/problems/two-sum')) return json(problem);
       if (url.endsWith('/problems/two-sum/submissions')) return json([]);
       throw new Error(`unexpected request: ${url}`);
     }),
@@ -107,20 +120,65 @@ describe('problem page', () => {
     renderProblemPage();
 
     const editor = await screen.findByLabelText('Solution');
-    await waitFor(() => expect(editor).toHaveValue(PROBLEM.starterCode));
+    await waitFor(() => expect(editor).toHaveValue(PYTHON_SOLUTION.starterCode));
   });
 
-  it('offers Python only, with both actions available', async () => {
+  it('offers every language the problem declares', async () => {
     renderProblemPage();
 
-    await screen.findByRole('heading', { name: 'Two Sum' });
-    expect(screen.getByRole('combobox')).toBeDisabled();
-    expect(screen.getByRole('option', { name: 'Python 3.13' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /python/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /typescript/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
   });
 
-  it('sends the edited source on submit and reports that it is queued', async () => {
+  it('swaps the starter and the signature when the language changes', async () => {
+    const user = userEvent.setup();
+    renderProblemPage();
+
+    await user.click(await screen.findByRole('button', { name: /typescript/i }));
+
+    expect(screen.getByText(TYPESCRIPT_SOLUTION.signature)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByLabelText('Solution')).toHaveValue(TYPESCRIPT_SOLUTION.starterCode),
+    );
+  });
+
+  it('keeps each language draft apart', async () => {
+    const user = userEvent.setup();
+    renderProblemPage();
+
+    const editor = await screen.findByLabelText('Solution');
+    await user.clear(editor);
+    await user.type(editor, 'print(1)');
+
+    await user.click(screen.getByRole('button', { name: /typescript/i }));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Solution')).toHaveValue(TYPESCRIPT_SOLUTION.starterCode),
+    );
+
+    await user.click(screen.getByRole('button', { name: /python/i }));
+    await waitFor(() => expect(screen.getByLabelText('Solution')).toHaveValue('print(1)'));
+  });
+
+  it('renders a single-language problem without a broken switcher', async () => {
+    stubFetch(PYTHON_ONLY);
+    renderProblemPage();
+
+    expect(await screen.findByRole('button', { name: /python/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /typescript/i })).not.toBeInTheDocument();
+  });
+
+  it('disables the switcher while an execution is in flight', async () => {
+    const user = userEvent.setup();
+    renderProblemPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Run' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /typescript/i })).toBeDisabled());
+  });
+
+  it('sends the edited source and the selected language on submit', async () => {
     const user = userEvent.setup();
     renderProblemPage();
 
@@ -132,9 +190,23 @@ describe('problem page', () => {
 
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]?.url).toContain('/problems/two-sum/submit');
-    expect(posted[0]?.body).toEqual({ sourceCode: 'print(1)' });
+    expect(posted[0]?.body).toEqual({ sourceCode: 'print(1)', language: 'python' });
 
     expect(await screen.findByTestId('status-queued')).toHaveTextContent('Queued');
+  });
+
+  it('sends typescript once the language is switched', async () => {
+    const user = userEvent.setup();
+    renderProblemPage();
+
+    await user.click(await screen.findByRole('button', { name: /typescript/i }));
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]?.body).toEqual({
+      sourceCode: TYPESCRIPT_SOLUTION.starterCode,
+      language: 'typescript',
+    });
   });
 
   it('starts with no results and no verdict', async () => {
