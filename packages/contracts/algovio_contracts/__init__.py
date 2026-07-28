@@ -31,7 +31,12 @@ from algovio_contracts.execution import (
     TestCase,
     TestCaseResult,
 )
-from algovio_contracts.problems import ProblemDetail, ProblemSummary, WorkedExample
+from algovio_contracts.problems import (
+    ProblemDetail,
+    ProblemSolution,
+    ProblemSummary,
+    WorkedExample,
+)
 from algovio_contracts.runtimes import RUNTIME_MIN_MEMORY_BYTES
 from algovio_contracts.sandbox import SandboxBackend
 from algovio_contracts.sse import SseEvent
@@ -78,6 +83,7 @@ __all__ = [
     "InvalidStatusTransitionError",
     "Language",
     "ProblemDetail",
+    "ProblemSolution",
     "ProblemStatus",
     "ProblemSummary",
     "SandboxBackend",

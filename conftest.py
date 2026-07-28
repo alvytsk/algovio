@@ -79,21 +79,19 @@ async def session(database: None) -> AsyncIterator[AsyncSession]:
         yield db_session
 
 
-@pytest.fixture
-async def seeded_problem(database: None) -> Problem:
-    """The Two Sum problem, straight from `content/problems/two-sum`.
+async def _seed(loaded: LoadedProblem, slug: str | None = None) -> Problem:
+    """Write a loaded problem through the model layer.
 
-    Seeded through the model layer rather than the seed command, because the
-    seed command also uploads bundles to object storage and these tests have no
-    Garage.
+    Not the seed command: that also uploads bundles to object storage, and
+    these tests have no Garage.
     """
-    loaded = load_problem(TWO_SUM_DIR)
     manifest = loaded.manifest
+    slug = slug or manifest.slug
 
     async with session_module.get_sessionmaker()() as db_session:
         problem = Problem(
             id=uuid.uuid4(),
-            slug=manifest.slug,
+            slug=slug,
             title=manifest.title,
             statement=loaded.statement,
             difficulty=manifest.difficulty,
@@ -142,6 +140,27 @@ async def seeded_problem(database: None) -> Problem:
         await db_session.commit()
         await db_session.refresh(problem)
         return problem
+
+
+@pytest.fixture
+async def seeded_problem(database: None) -> Problem:
+    """The Two Sum problem, straight from `content/problems/two-sum`."""
+    return await _seed(load_problem(TWO_SUM_DIR))
+
+
+@pytest.fixture
+async def seeded_python_only_problem(
+    database: None,
+    loaded_two_sum: LoadedProblem,
+    drop_solution: Callable[[LoadedProblem, Language], LoadedProblem],
+) -> Problem:
+    """A problem that declares Python and nothing else.
+
+    Two Sum with its TypeScript solution dropped, so a request for a language
+    the problem does not offer has something real to be refused against.
+    """
+    python_only = drop_solution(loaded_two_sum, Language.TYPESCRIPT)
+    return await _seed(python_only, slug="python-only")
 
 
 @pytest.fixture

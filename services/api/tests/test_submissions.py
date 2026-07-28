@@ -48,8 +48,8 @@ async def test_submit_records_the_hidden_bundle_reference(
     run_payload = next(e.payload for e in events if e.payload["mode"] == "run")
     submit_payload = next(e.payload for e in events if e.payload["mode"] == "submit")
 
-    assert run_payload["testBundleRef"] == "problems/two-sum/v1/tests.public.json"
-    assert submit_payload["testBundleRef"] == "problems/two-sum/v1/tests.hidden.json"
+    assert run_payload["testBundleRef"] == "problems/two-sum/v2/tests.public.json"
+    assert submit_payload["testBundleRef"] == "problems/two-sum/v2/tests.hidden.json"
     assert run.json()["submissionId"] != submit.json()["submissionId"]
 
 
@@ -72,8 +72,15 @@ async def test_the_manifest_is_derived_entirely_from_the_problem_version(
     }
     assert payload["runtimeId"] == "python-3.13-v1"
     assert payload["harnessVersion"] == "python-function-v1"
-    assert payload["testBundleRef"] == "problems/two-sum/v1/tests.hidden.json"
-    assert payload["contractVersion"] == "execution-contract/v1"
+    assert payload["testBundleRef"] == "problems/two-sum/v2/tests.hidden.json"
+    assert payload["contractVersion"] == "execution-contract/v2"
+    # The entrypoint travels on the manifest, not in the bundle: that is what
+    # lets one bundle serve every language of a version.
+    assert payload["entrypoint"] == {
+        "class": "Solution",
+        "method": "two_sum",
+        "params": ["nums", "target"],
+    }
     # Nothing resembling a command, an image or an environment is present.
     assert not {"command", "image", "env", "entrypointPath"} & payload.keys()
 
@@ -88,7 +95,7 @@ async def test_client_supplied_execution_parameters_are_rejected(
     """
     for forbidden in (
         {"limits": {"wallTimeMs": 999_999}},
-        {"testBundleRef": "problems/two-sum/v1/tests.public.json"},
+        {"testBundleRef": "problems/two-sum/v2/tests.public.json"},
         {"runtimeId": "python-3.13-latest"},
         {"command": "sh -c 'cat /etc/passwd'"},
         {"env": {"AWS_SECRET_ACCESS_KEY": "x"}},
@@ -198,3 +205,40 @@ async def test_submission_history_is_newest_first(
     timestamps = [row["createdAt"] for row in history]
     assert timestamps == sorted(timestamps, reverse=True)
     assert all(row["problemSlug"] == "two-sum" for row in history)
+
+
+async def test_submitting_typescript_uses_the_typescript_runtime(
+    client: AsyncClient, seeded_problem: Problem
+) -> None:
+    response = await client.post(
+        "/api/v1/problems/two-sum/submit",
+        json={
+            "sourceCode": "class Solution { twoSum() { return []; } }",
+            "language": "typescript",
+        },
+    )
+
+    assert response.status_code == 202
+
+    async with get_sessionmaker()() as session:
+        event = (await session.scalars(select(ExecutionOutboxEvent))).one()
+        execution = (await session.scalars(select(Execution))).one()
+
+    assert event.payload["runtimeId"] == "node-24-v1"
+    assert event.payload["harnessVersion"] == "typescript-function-v1"
+    assert event.payload["entrypoint"]["method"] == "twoSum"
+    # The TypeScript solution overrides the 128MiB baseline; V8 cannot start
+    # below the Node floor.
+    assert event.payload["limits"]["memoryBytes"] == 268_435_456
+    assert execution.runtime_id == "node-24-v1"
+
+
+async def test_submitting_an_undeclared_language_is_rejected(
+    client: AsyncClient, seeded_python_only_problem: Problem
+) -> None:
+    response = await client.post(
+        "/api/v1/problems/python-only/submit",
+        json={"sourceCode": "x", "language": "typescript"},
+    )
+
+    assert response.status_code == 422

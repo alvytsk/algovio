@@ -20,6 +20,16 @@ class WorkedExample(ContractModel):
     explanation: str | None = None
 
 
+class ProblemSolution(ContractModel):
+    """One language a problem can be solved in."""
+
+    language: Language
+    signature: str
+    """Human-readable entrypoint signature, shown above the editor."""
+
+    starter_code: str
+
+
 class ProblemSummary(ContractModel):
     """Row in the problem list."""
 
@@ -33,6 +43,11 @@ class ProblemSummary(ContractModel):
     available: bool = True
     """Whether the problem has a published version that can be executed."""
 
+    languages: tuple[Language, ...]
+    """Deliberately no default: a default would mask a backend that forgot to
+    populate it, which is the bug the old hardcoded ``["python"]`` was. An
+    unavailable problem may legitimately serialise an empty tuple."""
+
 
 class ProblemDetail(ProblemSummary):
     """Everything the problem workspace needs to render and to submit."""
@@ -44,9 +59,5 @@ class ProblemDetail(ProblemSummary):
     constraints: tuple[str, ...] = ()
     problem_version_id: UUID
     version: int = Field(ge=1)
-    signature: str
-    """Human-readable entrypoint signature, shown above the editor."""
-
-    starter_code: str
-    languages: tuple[Language, ...] = (Language.PYTHON,)
+    solutions: tuple[ProblemSolution, ...] = Field(min_length=1)
     public_test_count: int = 0

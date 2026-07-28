@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
-from algovio_contracts import ProblemDetail, ProblemSummary, WorkedExample
+from algovio_contracts import (
+    Language,
+    ProblemDetail,
+    ProblemSolution,
+    ProblemSummary,
+    WorkedExample,
+)
 from app.api.errors import NotFoundError
-from app.modules.problems.models import Problem
+from app.modules.problems.models import Problem, ProblemVersion
 from app.modules.problems.repository import ProblemRepository
 
 
@@ -12,8 +18,8 @@ class ProblemService:
     def __init__(self, repository: ProblemRepository) -> None:
         self._repository = repository
 
-    async def list_problems(self) -> list[ProblemSummary]:
-        problems = await self._repository.list_visible()
+    async def list_problems(self, language: Language | None = None) -> list[ProblemSummary]:
+        problems = await self._repository.list_visible(language)
         return [_to_summary(problem) for problem in problems]
 
     async def get_problem(self, slug: str) -> ProblemDetail:
@@ -31,8 +37,7 @@ class ProblemService:
             constraints=tuple(problem.constraints),
             problem_version_id=version.id,
             version=version.version,
-            signature=version.signature,
-            starter_code=version.starter_code,
+            solutions=_solutions(version),
             public_test_count=version.public_test_count,
         )
 
@@ -47,4 +52,22 @@ def _to_summary(problem: Problem) -> ProblemSummary:
         topics=tuple(problem.topics),
         patterns=tuple(problem.patterns),
         available=problem.is_available,
+        languages=_languages(problem),
+    )
+
+
+def _languages(problem: Problem) -> tuple[Language, ...]:
+    """Derived from the same rows as `_solutions`, so the two cannot drift."""
+    version = problem.current_version
+    return version.languages if version is not None else ()
+
+
+def _solutions(version: ProblemVersion) -> tuple[ProblemSolution, ...]:
+    return tuple(
+        ProblemSolution(
+            language=solution.language,
+            signature=solution.signature,
+            starter_code=solution.starter_code,
+        )
+        for solution in version.solutions
     )

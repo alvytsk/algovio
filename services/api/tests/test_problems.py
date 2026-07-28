@@ -35,11 +35,9 @@ async def test_problem_detail_carries_everything_the_workspace_needs(
 
     assert response.status_code == 200
     detail = response.json()
-    assert detail["signature"].startswith("def two_sum(")
-    assert "class Solution" in detail["starterCode"]
     assert detail["statement"].strip()
     assert detail["publicTestCount"] == 3
-    assert detail["languages"] == ["python"]
+    assert sorted(detail["languages"]) == ["python", "typescript"]
     assert len(detail["examples"]) == 3
     assert detail["constraints"]
 
@@ -61,3 +59,49 @@ async def test_unknown_problem_returns_a_structured_404(client: AsyncClient) -> 
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"
+
+
+async def test_detail_returns_one_solution_per_language(
+    client: AsyncClient, seeded_problem: Problem
+) -> None:
+    body = (await client.get("/api/v1/problems/two-sum")).json()
+
+    languages = {solution["language"] for solution in body["solutions"]}
+    assert languages == {"python", "typescript"}
+    assert sorted(body["languages"]) == ["python", "typescript"]
+
+
+async def test_detail_no_longer_carries_a_flat_starter(
+    client: AsyncClient, seeded_problem: Problem
+) -> None:
+    body = (await client.get("/api/v1/problems/two-sum")).json()
+
+    assert "starterCode" not in body
+    assert "signature" not in body
+
+
+async def test_each_solution_carries_its_own_signature(
+    client: AsyncClient, seeded_problem: Problem
+) -> None:
+    body = (await client.get("/api/v1/problems/two-sum")).json()
+
+    by_language = {s["language"]: s for s in body["solutions"]}
+    assert by_language["python"]["signature"].startswith("def two_sum")
+    assert by_language["typescript"]["signature"].startswith("twoSum")
+    assert "class Solution" in by_language["typescript"]["starterCode"]
+
+
+async def test_list_filters_by_language(client: AsyncClient, seeded_problem: Problem) -> None:
+    assert len((await client.get("/api/v1/problems?language=typescript")).json()) == 1
+    assert len((await client.get("/api/v1/problems?language=python")).json()) == 1
+
+
+async def test_list_filters_out_a_problem_that_does_not_offer_the_language(
+    client: AsyncClient, seeded_python_only_problem: Problem
+) -> None:
+    assert (await client.get("/api/v1/problems?language=typescript")).json() == []
+    assert len((await client.get("/api/v1/problems?language=python")).json()) == 1
+
+
+async def test_list_rejects_an_unknown_language(client: AsyncClient) -> None:
+    assert (await client.get("/api/v1/problems?language=cobol")).status_code == 422

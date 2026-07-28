@@ -9,7 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from algovio_contracts import (
     EXECUTION_CONTRACT_VERSION,
+    EntrypointSpec,
     ExecutionLimits,
+    ExecutionLimitsOverride,
     ExecutionManifest,
     ExecutionMode,
     ExecutionStatus,
@@ -25,7 +27,7 @@ from app.modules.executions.repository import (
     ExecutionRepository,
     OutboxRepository,
 )
-from app.modules.problems.models import ProblemVersion
+from app.modules.problems.models import ProblemVersion, ProblemVersionSolution
 from app.modules.problems.repository import ProblemRepository
 from app.modules.submissions.models import Submission
 from app.modules.submissions.repository import SubmissionRepository
@@ -66,7 +68,8 @@ class SubmissionService:
         if version is None or not problem.is_available:
             raise ProblemNotExecutableError(f"problem '{slug}' has no published version")
 
-        if request.language not in _supported_languages(version):
+        solution = version.solution_for(request.language)
+        if solution is None:
             raise UnprocessableError(
                 f"language '{request.language}' is not supported for this problem"
             )
@@ -87,12 +90,12 @@ class SubmissionService:
             id=uuid4(),
             submission_id=submission.id,
             attempt_number=1,
-            runtime_id=version.runtime_id,
+            runtime_id=solution.runtime_id,
             status=ExecutionStatus.PENDING,
         )
         self._session.add(execution)
 
-        manifest = _build_manifest(submission, execution, version, mode)
+        manifest = _build_manifest(submission, execution, version, solution, mode)
         self._outbox.enqueue(
             execution.id,
             EXECUTION_REQUESTED,
@@ -135,21 +138,26 @@ class SubmissionService:
         ]
 
 
-def _supported_languages(version: ProblemVersion) -> set[str]:
-    # One language for this milestone. The runtime id encodes it, so this stays
-    # honest when a second runtime appears.
-    return {version.runtime_id.split("-")[0]}
-
-
 def _build_manifest(
     submission: Submission,
     execution: Execution,
     version: ProblemVersion,
+    solution: ProblemVersionSolution,
     mode: ExecutionMode,
 ) -> ExecutionManifest:
-    """Derive the execution manifest entirely from server-side state."""
+    """Derive the execution manifest entirely from server-side state.
+
+    Everything language-specific comes from the solution row: the bundle is
+    language-independent, so one bundle serves every language of a version.
+    """
     bundle_ref = (
         version.public_test_bundle_ref if mode is ExecutionMode.RUN else version.test_bundle_ref
+    )
+    baseline = ExecutionLimits.model_validate(version.limits)
+    limits = (
+        ExecutionLimitsOverride.model_validate(solution.limits_override).merge_onto(baseline)
+        if solution.limits_override
+        else baseline
     )
     return ExecutionManifest(
         contract_version=EXECUTION_CONTRACT_VERSION,
@@ -157,13 +165,14 @@ def _build_manifest(
         submission_id=submission.id,
         problem_version_id=version.id,
         attempt_number=execution.attempt_number,
-        runtime_id=version.runtime_id,
+        runtime_id=solution.runtime_id,
         language=submission.language,
         mode=mode,
         source_code=submission.source_code,
         test_bundle_ref=bundle_ref,
-        harness_version=version.harness_version,
-        limits=ExecutionLimits.model_validate(version.limits),
+        harness_version=solution.harness_version,
+        entrypoint=EntrypointSpec.model_validate(solution.entrypoint),
+        limits=limits,
     )
 
 
