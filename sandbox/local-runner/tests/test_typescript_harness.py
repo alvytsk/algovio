@@ -52,6 +52,8 @@ async function twoSum(nums: number[], target: number): Promise<number[]> {
 
 MISSING_ENTRYPOINT = "function solve(nums: number[], t: number): number[] { return [0, 1]; }"
 
+NON_CALLABLE = "const twoSum = 5;"
+
 EXCESSIVE_STDOUT = """
 function twoSum(nums: number[], target: number): number[] {
   for (let i = 0; i < 200000; i++) console.log("x".repeat(512));
@@ -111,6 +113,15 @@ def test_a_missing_function_is_reported(
     ts_executor: LocalExecutor, make_ts_request: MakeRequest
 ) -> None:
     result = ts_executor.execute(make_ts_request(MISSING_ENTRYPOINT))
+
+    assert result.verdict is Verdict.RUNTIME_ERROR
+    assert result.error_code == "missing_entrypoint"
+
+
+def test_a_non_callable_name_is_reported(
+    ts_executor: LocalExecutor, make_ts_request: MakeRequest
+) -> None:
+    result = ts_executor.execute(make_ts_request(NON_CALLABLE))
 
     assert result.verdict is Verdict.RUNTIME_ERROR
     assert result.error_code == "missing_entrypoint"

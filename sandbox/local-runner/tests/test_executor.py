@@ -48,6 +48,22 @@ def twoSum(nums, target):
     return [0, 1]
 """
 
+NON_CALLABLE = """
+two_sum = 5
+"""
+
+# A working solution whose parameter names match nothing in the manifest: the
+# arguments can only have arrived by position.
+RENAMED_PARAMETERS = """
+def two_sum(a, b):
+    seen = {}
+    for index, value in enumerate(a):
+        if b - value in seen:
+            return [seen[b - value], index]
+        seen[value] = index
+    return []
+"""
+
 RETURNS_SAME_INDEX_TWICE = """
 def two_sum(nums, target):
     return [0, 0]
@@ -134,6 +150,24 @@ def test_a_missing_function_is_a_runtime_error(
 
     assert result.verdict is Verdict.RUNTIME_ERROR
     assert result.error_code == "missing_entrypoint"
+
+
+def test_a_non_callable_name_is_a_runtime_error(
+    executor: LocalExecutor, make_request: MakeRequest
+) -> None:
+    result = executor.execute(make_request(NON_CALLABLE))
+
+    assert result.verdict is Verdict.RUNTIME_ERROR
+    assert result.error_code == "missing_entrypoint"
+
+
+def test_parameters_bind_by_position_not_by_name(
+    executor: LocalExecutor, make_request: MakeRequest
+) -> None:
+    """The solver owns their parameter names; only the order is load-bearing."""
+    result = executor.execute(make_request(RENAMED_PARAMETERS))
+
+    assert result.verdict is Verdict.ACCEPTED
 
 
 def test_checker_rejects_a_repeated_index(
