@@ -70,6 +70,18 @@ class ExecutionWorker:
             return None
 
         try:
+            return await self._run_leased(manifest)
+        except Exception:
+            # The execution is ours and no longer pending: if we leave without
+            # a terminal status, nothing else will ever move this row, the SSE
+            # stream never closes, and the submission sits at "queued" in the
+            # browser forever. A visible sandbox error beats a silent hang.
+            logger.exception("unexpected failure while running %s", manifest.execution_id)
+            await self._fail(manifest.execution_id, "dispatcher_error")
+            return None
+
+    async def _run_leased(self, manifest: ExecutionManifest) -> ExecutionResult | None:
+        try:
             bundle = await self._bundles.get(manifest.test_bundle_ref)
         except ObjectStorageError:
             logger.exception("cannot read test bundle %s", manifest.test_bundle_ref)
