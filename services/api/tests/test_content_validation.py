@@ -98,9 +98,12 @@ def test_reference_solution_is_accepted(
 def test_starter_matches_the_declared_entrypoint(directory: Path, language: Language) -> None:
     """Python checks names exactly; TypeScript checks arity.
 
-    The Python harness binds by keyword, so a renamed parameter is a real bug.
-    TypeScript invokes positionally, so only the count is load-bearing — which
-    is why authored TypeScript starters may not use default or rest params.
+    Both harnesses bind positionally, so names bind nothing at execution time.
+    They are still checked in Python, where the AST makes it free: a starter
+    whose parameter names disagree with the manifest also disagrees with the
+    statement and the signature shown in the editor, which is a content bug.
+    TypeScript can only be checked for arity — which is why authored
+    TypeScript starters may use neither default nor rest parameters.
     """
     _requires_node(language)
     solution = load_problem(directory).solutions[language]
@@ -108,26 +111,20 @@ def test_starter_matches_the_declared_entrypoint(directory: Path, language: Lang
 
     if language is Language.PYTHON:
         tree = ast.parse(solution.starter_code)
-        classes = [
+        functions = [
             node
             for node in tree.body
-            if isinstance(node, ast.ClassDef) and node.name == entrypoint.class_name
-        ]
-        assert classes, f"{directory}: no class {entrypoint.class_name} in the starter"
-        methods = [
-            node
-            for node in classes[0].body
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
-            and node.name == entrypoint.method
+            and node.name == entrypoint.function
         ]
-        assert methods, f"{directory}: no method {entrypoint.method} in the starter"
-        names = [arg.arg for arg in methods[0].args.args if arg.arg != "self"]
+        assert functions, f"{directory}: no function {entrypoint.function} in the starter"
+        names = [arg.arg for arg in functions[0].args.args]
         assert names == list(entrypoint.params), (
             f"{directory}: {names} != {list(entrypoint.params)}"
         )
     else:
         assert "..." not in solution.starter_code, f"{directory}: rest parameters are not allowed"
-        arity = _typescript_arity(solution.starter_code, entrypoint.class_name, entrypoint.method)
+        arity = _typescript_arity(solution.starter_code, entrypoint.function)
         assert arity == len(entrypoint.params), (
             f"{directory}: starter takes {arity} parameters, entrypoint declares "
             f"{len(entrypoint.params)}"
@@ -136,16 +133,16 @@ def test_starter_matches_the_declared_entrypoint(directory: Path, language: Lang
 
 _ARITY_SCRIPT = (
     "const m=require('node:module'),vm=require('node:vm');"
-    "const [src,cls,fn]=JSON.parse(process.argv[1]);"
+    "const [src,fn]=JSON.parse(process.argv[1]);"
     "const js=m.stripTypeScriptTypes(src,{mode:'strip'});"
-    "const C=new vm.Script(js+'\\n'+cls+';',{filename:'starter.ts'})"
+    "const F=new vm.Script(js+'\\n'+fn+';',{filename:'starter.ts'})"
     ".runInContext(vm.createContext({}));"
-    "process.stdout.write(String(C.prototype[fn].length));"
+    "process.stdout.write(String(F.length));"
 )
 
 
-def _typescript_arity(source: str, class_name: str, method: str) -> int:
-    """Arity of the starter's method, via the same stripping the sandbox uses.
+def _typescript_arity(source: str, function: str) -> int:
+    """Arity of the starter's entrypoint, via the same stripping the sandbox uses.
 
     `Function.length` stops at the first default or rest parameter, which is
     why authored starters may use neither.
@@ -156,7 +153,7 @@ def _typescript_arity(source: str, class_name: str, method: str) -> int:
             "--disable-warning=ExperimentalWarning",
             "-e",
             _ARITY_SCRIPT,
-            json.dumps([source, class_name, method]),
+            json.dumps([source, function]),
         ],
         capture_output=True,
         text=True,
