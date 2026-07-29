@@ -88,7 +88,7 @@ async def test_each_solution_carries_its_own_signature(
     by_language = {s["language"]: s for s in body["solutions"]}
     assert by_language["python"]["signature"].startswith("def two_sum")
     assert by_language["typescript"]["signature"].startswith("twoSum")
-    assert "class Solution" in by_language["typescript"]["starterCode"]
+    assert "function twoSum" in by_language["typescript"]["starterCode"]
 
 
 async def test_list_filters_by_language(client: AsyncClient, seeded_problem: Problem) -> None:

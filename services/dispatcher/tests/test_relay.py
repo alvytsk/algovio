@@ -15,7 +15,7 @@ from app.modules.problems.models import Problem
 from app.modules.submissions.models import Submission
 from dispatcher.relay import OutboxRelay
 
-SOLUTION = "class Solution:\n    def two_sum(self, nums, target):\n        return [0, 1]\n"
+SOLUTION = "def two_sum(nums, target):\n    return [0, 1]\n"
 
 
 def _relay(broker: FakeBroker, settings: Settings) -> OutboxRelay:
@@ -35,7 +35,7 @@ async def test_relay_publishes_a_pending_event_and_marks_the_execution_queued(
     assert len(broker.published) == 1
     payload = broker.published[0]
     assert payload["executionId"] == created["executionId"]
-    assert payload["testBundleRef"] == "problems/two-sum/v2/tests.hidden.json"
+    assert payload["testBundleRef"] == "problems/two-sum/v3/tests.hidden.json"
 
     async with get_sessionmaker()() as session:
         execution = (await session.scalars(select(Execution))).unique().one()

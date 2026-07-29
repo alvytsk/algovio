@@ -38,7 +38,7 @@ const acceptedSubmission = {
   createdAt: '2026-01-01T00:00:00+00:00',
   completedAt: '2026-01-01T00:00:02+00:00',
   executionId: 'exec-1',
-  sourceCode: 'class Solution: ...',
+  sourceCode: 'def two_sum(nums, target): ...',
   attemptNumber: 1,
   memoryBytes: 1024,
   cpuTimeMs: 90,

@@ -24,13 +24,13 @@ vi.mock('@/features/editor/code-editor', () => ({
 const PYTHON_SOLUTION = {
   language: 'python',
   signature: 'def two_sum(self, nums: list[int], target: int) -> list[int]',
-  starterCode: 'class Solution:\n    def two_sum(self, nums, target):\n        pass\n',
+  starterCode: 'def two_sum(nums, target):\n    pass\n',
 };
 
 const TYPESCRIPT_SOLUTION = {
   language: 'typescript',
   signature: 'twoSum(nums: number[], target: number): number[]',
-  starterCode: 'class Solution {\n  twoSum(nums: number[], target: number): number[] {\n  }\n}\n',
+  starterCode: 'function twoSum(nums: number[], target: number): number[] {\n}\n',
 };
 
 const PROBLEM = {

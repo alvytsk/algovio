@@ -26,7 +26,7 @@ from app.modules.executions.service import ExecutionService
 from app.modules.problems.models import Problem
 from app.modules.submissions.events import format_sse, submission_event_stream
 
-SOLUTION = "class Solution:\n    def two_sum(self, nums, target):\n        return [0, 1]\n"
+SOLUTION = "def two_sum(nums, target):\n    return [0, 1]\n"
 
 
 def _parse(frame: str) -> tuple[str, dict[str, Any]] | None:

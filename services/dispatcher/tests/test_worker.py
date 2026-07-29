@@ -31,16 +31,14 @@ from dispatcher.worker import ExecutionWorker
 from local_runner.backend import LocalSandboxBackend
 
 WRONG_ANSWER = """
-class Solution:
-    def two_sum(self, nums, target):
-        return [0, 1]
+def two_sum(nums, target):
+    return [0, 1]
 """
 
 INFINITE_LOOP = """
-class Solution:
-    def two_sum(self, nums, target):
-        while True:
-            pass
+def two_sum(nums, target):
+    while True:
+        pass
 """
 
 

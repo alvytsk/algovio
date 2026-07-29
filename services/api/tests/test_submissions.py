@@ -11,7 +11,7 @@ from app.modules.executions.models import Execution, ExecutionOutboxEvent
 from app.modules.problems.models import Problem
 from app.modules.submissions.models import Submission
 
-SOLUTION = "class Solution:\n    def two_sum(self, nums, target):\n        return [0, 1]\n"
+SOLUTION = "def two_sum(nums, target):\n    return [0, 1]\n"
 
 
 async def test_run_returns_202_and_an_accepted_body(
@@ -48,8 +48,8 @@ async def test_submit_records_the_hidden_bundle_reference(
     run_payload = next(e.payload for e in events if e.payload["mode"] == "run")
     submit_payload = next(e.payload for e in events if e.payload["mode"] == "submit")
 
-    assert run_payload["testBundleRef"] == "problems/two-sum/v2/tests.public.json"
-    assert submit_payload["testBundleRef"] == "problems/two-sum/v2/tests.hidden.json"
+    assert run_payload["testBundleRef"] == "problems/two-sum/v3/tests.public.json"
+    assert submit_payload["testBundleRef"] == "problems/two-sum/v3/tests.hidden.json"
     assert run.json()["submissionId"] != submit.json()["submissionId"]
 
 
@@ -72,13 +72,12 @@ async def test_the_manifest_is_derived_entirely_from_the_problem_version(
     }
     assert payload["runtimeId"] == "python-3.13-v1"
     assert payload["harnessVersion"] == "python-function-v1"
-    assert payload["testBundleRef"] == "problems/two-sum/v2/tests.hidden.json"
+    assert payload["testBundleRef"] == "problems/two-sum/v3/tests.hidden.json"
     assert payload["contractVersion"] == "execution-contract/v2"
     # The entrypoint travels on the manifest, not in the bundle: that is what
     # lets one bundle serve every language of a version.
     assert payload["entrypoint"] == {
-        "class": "Solution",
-        "method": "two_sum",
+        "function": "two_sum",
         "params": ["nums", "target"],
     }
     # Nothing resembling a command, an image or an environment is present.
@@ -213,7 +212,7 @@ async def test_submitting_typescript_uses_the_typescript_runtime(
     response = await client.post(
         "/api/v1/problems/two-sum/submit",
         json={
-            "sourceCode": "class Solution { twoSum() { return []; } }",
+            "sourceCode": "function twoSum() { return []; }",
             "language": "typescript",
         },
     )
@@ -226,7 +225,7 @@ async def test_submitting_typescript_uses_the_typescript_runtime(
 
     assert event.payload["runtimeId"] == "node-24-v1"
     assert event.payload["harnessVersion"] == "typescript-function-v1"
-    assert event.payload["entrypoint"]["method"] == "twoSum"
+    assert event.payload["entrypoint"]["function"] == "twoSum"
     # The TypeScript solution overrides the 128MiB baseline; V8 cannot start
     # below the Node floor.
     assert event.payload["limits"]["memoryBytes"] == 268_435_456
