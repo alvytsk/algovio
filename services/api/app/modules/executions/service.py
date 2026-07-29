@@ -46,6 +46,27 @@ class ExecutionService:
         """Called by the outbox relay once the job is on the broker."""
         await self._transition(execution, ExecutionStatus.QUEUED)
 
+    async def try_mark_queued(self, execution_id: UUID) -> bool:
+        """Mark an execution queued only while it is still pending.
+
+        The relay's counterpart to :meth:`try_lease`, and for the same reason:
+        the job is on the broker before this transaction commits, so a worker
+        may already have leased it. Returns whether this call was the one that
+        moved the row.
+        """
+        execution = await self._repository.try_mark_queued(execution_id)
+        if execution is None:
+            logger.info(
+                "execution %s advanced past pending before the relay marked it queued",
+                execution_id,
+            )
+            return False
+        # `_transition` normally mirrors this; the guarded UPDATE above took
+        # the row lock, so the worker cannot move the submission underneath us.
+        execution.submission.status = ExecutionStatus.QUEUED
+        await self._notify(execution)
+        return True
+
     async def try_lease(self, execution_id: UUID, attempt_number: int) -> Execution | None:
         """Claim an execution for this worker.
 

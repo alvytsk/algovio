@@ -18,7 +18,6 @@ import logging
 import signal
 from typing import Any, Protocol
 
-from algovio_contracts import ExecutionStatus
 from app.config import Settings
 from app.infrastructure.database.session import session_scope
 from app.infrastructure.redis.events import ExecutionEventBus
@@ -81,8 +80,7 @@ class OutboxRelay:
         published = 0
         async with session_scope() as session:
             outbox = OutboxRepository(session)
-            executions = ExecutionRepository(session)
-            service = ExecutionService(session, executions, self._events)
+            service = ExecutionService(session, ExecutionRepository(session), self._events)
 
             events = await outbox.fetch_unpublished(
                 limit=self._settings.outbox_batch_size,
@@ -102,9 +100,10 @@ class OutboxRelay:
                     continue
 
                 await outbox.mark_published(event)
-                execution = await executions.get(event.execution_id)
-                if execution is not None and execution.status is ExecutionStatus.PENDING:
-                    await service.mark_queued(execution)
+                # Guarded inside the UPDATE, not by a read: the job is already
+                # on the broker, so a worker can lease it — and move it past
+                # `queued` — before this transaction commits.
+                await service.try_mark_queued(event.execution_id)
                 published += 1
 
         if published:

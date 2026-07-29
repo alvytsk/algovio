@@ -97,6 +97,58 @@ async def test_service_refuses_an_illegal_transition(
             await service.mark_running(execution)
 
 
+async def test_queueing_is_refused_once_a_worker_has_leased_the_execution(
+    client: AsyncClient, seeded_problem: Problem
+) -> None:
+    """The relay's decision to queue must be guarded by the write, not by a read.
+
+    The relay publishes to the broker inside its own transaction and marks the
+    execution queued afterwards. A worker can lease the job — and advance it
+    past `queued` — in that window, so a decision made from a value read
+    earlier would overwrite the worker's progress and strand the execution.
+    """
+    _, execution_id = await _create_submission(client)
+
+    async with get_sessionmaker()() as session:
+        service = ExecutionService(session, ExecutionRepository(session), InMemoryEventBus())
+        leased = await service.try_lease(execution_id, 1)
+        assert leased is not None
+        await service.mark_preparing(leased)
+        await session.commit()
+
+    async with get_sessionmaker()() as session:
+        service = ExecutionService(session, ExecutionRepository(session), InMemoryEventBus())
+        assert await service.try_mark_queued(execution_id) is False
+        await session.commit()
+
+    async with get_sessionmaker()() as session:
+        execution = await session.get(Execution, execution_id)
+        assert execution is not None
+        assert execution.status is ExecutionStatus.PREPARING
+
+
+async def test_queueing_claims_an_execution_that_is_still_pending(
+    client: AsyncClient, seeded_problem: Problem
+) -> None:
+    submission_id, execution_id = await _create_submission(client)
+    bus = InMemoryEventBus()
+
+    async with get_sessionmaker()() as session:
+        service = ExecutionService(session, ExecutionRepository(session), bus)
+        assert await service.try_mark_queued(execution_id) is True
+        await session.commit()
+
+    async with get_sessionmaker()() as session:
+        execution = await session.get(Execution, execution_id)
+        submission = await session.get(Submission, submission_id)
+        assert execution is not None and submission is not None
+        assert execution.status is ExecutionStatus.QUEUED
+        # The submission mirrors its execution so history renders without a join.
+        assert submission.status is ExecutionStatus.QUEUED
+
+    assert bus.published, "queueing must wake the SSE streams"
+
+
 async def test_a_full_successful_lifecycle(client: AsyncClient, seeded_problem: Problem) -> None:
     submission_id, execution_id = await _create_submission(client)
     bus = InMemoryEventBus()
