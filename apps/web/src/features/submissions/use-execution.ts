@@ -5,7 +5,12 @@
  * effects — opening the stream, closing it exactly once, and telling the query
  * cache that the submission history changed.
  */
-import { type ExecutionMode, type SseEvent, sseEventSchema } from '@algovio/contracts';
+import {
+  type ExecutionMode,
+  type Language,
+  type SseEvent,
+  sseEventSchema,
+} from '@algovio/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { ApiError, api, submissionEventsUrl } from '@/lib/api';
@@ -33,7 +38,7 @@ const MAX_STREAM_ERRORS = 3;
 export interface UseExecution {
   state: ExecutionUiState;
   busy: boolean;
-  start: (mode: ExecutionMode, sourceCode: string) => Promise<void>;
+  start: (mode: ExecutionMode, sourceCode: string, language: Language) => Promise<void>;
   reset: () => void;
 }
 
@@ -93,12 +98,14 @@ export function useExecution(slug: string): UseExecution {
   );
 
   const start = useCallback(
-    async (mode: ExecutionMode, sourceCode: string) => {
+    async (mode: ExecutionMode, sourceCode: string, language: Language) => {
       closeStream();
       dispatch({ type: 'start', mode });
       try {
         const accepted =
-          mode === 'run' ? await api.run(slug, sourceCode) : await api.submit(slug, sourceCode);
+          mode === 'run'
+            ? await api.run(slug, sourceCode, language)
+            : await api.submit(slug, sourceCode, language);
         dispatch({
           type: 'accepted',
           submissionId: accepted.submissionId,

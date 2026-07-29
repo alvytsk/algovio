@@ -8,7 +8,7 @@ tables.
 
 from app.infrastructure.database.base import Base
 from app.modules.executions.models import Execution, ExecutionOutboxEvent
-from app.modules.problems.models import Problem, ProblemVersion
+from app.modules.problems.models import Problem, ProblemVersion, ProblemVersionSolution
 from app.modules.submissions.models import Submission
 
 __all__ = [
@@ -17,5 +17,6 @@ __all__ = [
     "ExecutionOutboxEvent",
     "Problem",
     "ProblemVersion",
+    "ProblemVersionSolution",
     "Submission",
 ]

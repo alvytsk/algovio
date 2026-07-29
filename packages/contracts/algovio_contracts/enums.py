@@ -65,9 +65,12 @@ class ExecutionMode(StrEnum):
 
 
 class Language(StrEnum):
-    """Supported submission languages. Exactly one for the first milestone."""
+    """Supported submission languages."""
 
     PYTHON = "python"
+    TYPESCRIPT = "typescript"
+    """Executed by Node's native type stripping. Plain JavaScript is valid
+    TypeScript, so untyped solutions use this language too."""
 
 
 class Difficulty(StrEnum):

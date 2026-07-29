@@ -17,11 +17,20 @@ Two independent contracts live here:
   generated OpenAPI document. The frontend treats OpenAPI as the source of
   truth; the Zod schemas exist to *validate* responses at the boundary, not to
   replace the spec.
-- **Execution contract** — `execution-contract/v1`, the dispatcher ↔ sandbox
+- **Execution contract** — `execution-contract/v2`, the dispatcher ↔ sandbox
   job and result format. It is versioned separately because sandbox runners are
   deployed independently of the API and must be able to reject a job format they
   were not built for. The constant lives in
   `algovio_contracts/version.py` and `src/execution.ts`.
+
+  Declared as a `Literal`, not a default: a runner that receives a version it
+  does not understand must refuse it, and a default would let it silently
+  accept. `TestBundle.bundle_version` is `Literal[2]` for the same reason.
+
+  v2 moved `entrypoint` and `harness_version` out of `TestBundle` and onto
+  `ExecutionManifest`. A bundle is now a checker and a list of cases —
+  language-independent, so one bundle serves every language of a problem
+  version. See [ADR-0007](../../docs/adr/0007-multi-language-execution.md).
 
 ## Why no code generation
 

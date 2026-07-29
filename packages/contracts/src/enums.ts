@@ -33,7 +33,7 @@ export type Verdict = z.infer<typeof verdictSchema>;
 export const executionModeSchema = z.enum(['run', 'submit']);
 export type ExecutionMode = z.infer<typeof executionModeSchema>;
 
-export const languageSchema = z.enum(['python']);
+export const languageSchema = z.enum(['python', 'typescript']);
 export type Language = z.infer<typeof languageSchema>;
 
 export const difficultySchema = z.enum(['easy', 'medium', 'hard']);

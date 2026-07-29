@@ -20,7 +20,7 @@ async def test_health_counts_undelivered_outbox_events(
     client: AsyncClient, seeded_problem: Problem
 ) -> None:
     """A climbing count is how you notice the relay has stopped."""
-    solution = "class Solution:\n    def two_sum(self, nums, target):\n        return [0, 1]\n"
+    solution = "def two_sum(nums, target):\n    return [0, 1]\n"
     await client.post("/api/v1/problems/two-sum/run", json={"sourceCode": solution})
 
     body = (await client.get("/api/v1/health")).json()

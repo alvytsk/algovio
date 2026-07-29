@@ -146,6 +146,9 @@ services:
     cap_drop:
       - ALL
     pids_limit: 128
+    # Must exceed the largest per-problem memory_bytes plus Node's ~64MiB
+    # floor: the cgroup is the hard backstop behind --max-old-space-size,
+    # which bounds V8's old space rather than total RSS.
     mem_limit: 512m
     memswap_limit: 512m
     cpus: 1.0

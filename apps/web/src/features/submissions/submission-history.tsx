@@ -44,6 +44,7 @@ export function SubmissionHistory({ slug }: { slug: string }) {
                 {submission.testsPassed}/{submission.testsTotal}
               </span>
               <span className="font-mono text-[11px] text-graphite-600">{submission.mode}</span>
+              <span className="font-mono text-[11px] text-graphite-600">{submission.language}</span>
               <span className="tabular ml-auto font-mono text-[11px] text-graphite-600">
                 {formatMs(submission.wallTimeMs)}
               </span>

@@ -16,55 +16,64 @@ from local_runner.executor import LocalExecutor
 MakeRequest = Callable[..., ExecutionRequest]
 
 WRONG_ANSWER = """
-class Solution:
-    def two_sum(self, nums, target):
-        return [0, 1]
-"""
-
-SYNTAX_ERROR = """
-class Solution
-    def two_sum(self, nums, target):
-        return [0, 1]
-"""
-
-RUNTIME_ERROR = """
-class Solution:
-    def two_sum(self, nums, target):
-        raise ValueError("deliberate failure")
-"""
-
-INFINITE_LOOP = """
-class Solution:
-    def two_sum(self, nums, target):
-        while True:
-            pass
-"""
-
-EXCESSIVE_STDOUT = """
-class Solution:
-    def two_sum(self, nums, target):
-        for _ in range(200_000):
-            print("x" * 512)
-        return [0, 1]
-"""
-
-MISSING_CLASS = """
 def two_sum(nums, target):
     return [0, 1]
 """
 
+SYNTAX_ERROR = """
+def two_sum(nums, target)
+    return [0, 1]
+"""
+
+RUNTIME_ERROR = """
+def two_sum(nums, target):
+    raise ValueError("deliberate failure")
+"""
+
+INFINITE_LOOP = """
+def two_sum(nums, target):
+    while True:
+        pass
+"""
+
+EXCESSIVE_STDOUT = """
+def two_sum(nums, target):
+    for _ in range(200_000):
+        print("x" * 512)
+    return [0, 1]
+"""
+
+MISSING_ENTRYPOINT = """
+def twoSum(nums, target):
+    return [0, 1]
+"""
+
+NON_CALLABLE = """
+two_sum = 5
+"""
+
+# A working solution whose parameter names match nothing in the manifest: the
+# arguments can only have arrived by position.
+RENAMED_PARAMETERS = """
+def two_sum(a, b):
+    seen = {}
+    for index, value in enumerate(a):
+        if b - value in seen:
+            return [seen[b - value], index]
+        seen[value] = index
+    return []
+"""
+
 RETURNS_SAME_INDEX_TWICE = """
-class Solution:
-    def two_sum(self, nums, target):
-        return [0, 0]
+def two_sum(nums, target):
+    return [0, 0]
 """
 
 MEMORY_HOG = """
-class Solution:
-    def two_sum(self, nums, target):
-        blocks = []
-        while True:
-            blocks.append(bytearray(8 * 1024 * 1024))
+def two_sum(nums, target):
+    blocks = []
+    while True:
+        blocks.append(bytearray(8 * 1024 * 1024))
 """
 
 
@@ -134,14 +143,31 @@ def test_excessive_stdout_is_capped(
     assert len(result.stdout_preview.encode()) <= limits.output_bytes
 
 
-def test_missing_entrypoint_class_is_a_runtime_error(
+def test_a_missing_function_is_a_runtime_error(
     executor: LocalExecutor, make_request: MakeRequest
 ) -> None:
-    result = executor.execute(make_request(MISSING_CLASS))
+    result = executor.execute(make_request(MISSING_ENTRYPOINT))
 
     assert result.verdict is Verdict.RUNTIME_ERROR
     assert result.error_code == "missing_entrypoint"
-    assert "Solution" in result.stderr_preview
+
+
+def test_a_non_callable_name_is_a_runtime_error(
+    executor: LocalExecutor, make_request: MakeRequest
+) -> None:
+    result = executor.execute(make_request(NON_CALLABLE))
+
+    assert result.verdict is Verdict.RUNTIME_ERROR
+    assert result.error_code == "missing_entrypoint"
+
+
+def test_parameters_bind_by_position_not_by_name(
+    executor: LocalExecutor, make_request: MakeRequest
+) -> None:
+    """The solver owns their parameter names; only the order is load-bearing."""
+    result = executor.execute(make_request(RENAMED_PARAMETERS))
+
+    assert result.verdict is Verdict.ACCEPTED
 
 
 def test_checker_rejects_a_repeated_index(
@@ -159,13 +185,12 @@ def test_any_valid_index_pair_is_accepted(
 ) -> None:
     """Index order must not matter, and a solution need not match `expected`."""
     reversed_indices = """
-class Solution:
-    def two_sum(self, nums, target):
-        for i in range(len(nums)):
-            for j in range(len(nums)):
-                if i != j and nums[i] + nums[j] == target:
-                    return [j, i]
-        return []
+def two_sum(nums, target):
+    for i in range(len(nums)):
+        for j in range(len(nums)):
+            if i != j and nums[i] + nums[j] == target:
+                return [j, i]
+    return []
 """
     result = executor.execute(make_request(reversed_indices))
 
@@ -211,3 +236,26 @@ def test_hidden_cases_do_not_leak_their_inputs(
         assert case.args is None
         assert case.expected is None
         assert case.actual is None
+
+
+def test_a_result_written_before_a_timeout_does_not_win(
+    executor: LocalExecutor, make_request: MakeRequest, limits: ExecutionLimits
+) -> None:
+    """Process outcome outranks result.json.
+
+    A solution that produces a verdict and then hangs was previously reported
+    with its earlier verdict, because the executor read result.json before
+    looking at how the child exited.
+    """
+    source = """
+def two_sum(nums, target):
+    import time
+
+    time.sleep(30)
+    return [0, 1]
+"""
+    request = make_request(source, overrides=limits.model_copy(update={"wall_time_ms": 500}))
+
+    result = executor.execute(request)
+
+    assert result.verdict is Verdict.TIME_LIMIT_EXCEEDED

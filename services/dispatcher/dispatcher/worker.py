@@ -48,20 +48,39 @@ class ExecutionWorker:
 
     async def run(self, payload: dict[str, Any]) -> ExecutionResult | None:
         """Execute one job. Returns ``None`` if the job was a redelivery."""
-        manifest = ExecutionManifest.model_validate(payload)
-        if manifest.contract_version != EXECUTION_CONTRACT_VERSION:
+        # Preflighted before validation: `contract_version` is a `Literal`, so
+        # validating first would turn "this worker does not speak v1" into an
+        # opaque field error and the refusal below would never be reached.
+        declared = payload.get("contractVersion") or payload.get("contract_version")
+        if declared != EXECUTION_CONTRACT_VERSION:
+            execution_id = payload.get("executionId") or payload.get("execution_id")
             logger.error(
                 "refusing job %s: contract %s, this worker speaks %s",
-                manifest.execution_id,
-                manifest.contract_version,
+                execution_id,
+                declared,
                 EXECUTION_CONTRACT_VERSION,
             )
-            await self._fail(manifest.execution_id, "contract_version_mismatch")
+            if execution_id is not None:
+                await self._fail(UUID(str(execution_id)), "contract_version_mismatch")
             return None
+
+        manifest = ExecutionManifest.model_validate(payload)
 
         if not await self._lease(manifest):
             return None
 
+        try:
+            return await self._run_leased(manifest)
+        except Exception:
+            # The execution is ours and no longer pending: if we leave without
+            # a terminal status, nothing else will ever move this row, the SSE
+            # stream never closes, and the submission sits at "queued" in the
+            # browser forever. A visible sandbox error beats a silent hang.
+            logger.exception("unexpected failure while running %s", manifest.execution_id)
+            await self._fail(manifest.execution_id, "dispatcher_error")
+            return None
+
+    async def _run_leased(self, manifest: ExecutionManifest) -> ExecutionResult | None:
         try:
             bundle = await self._bundles.get(manifest.test_bundle_ref)
         except ObjectStorageError:

@@ -12,6 +12,7 @@
       "!**/node_modules",
       "!**/.venv",
       "!**/coverage",
+      "!content/problems",
       "!pnpm-lock.yaml",
       "!uv.lock"
     ]

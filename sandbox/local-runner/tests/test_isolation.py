@@ -25,40 +25,36 @@ MakeRequest = Callable[..., ExecutionRequest]
 NETWORK_REQUEST = """
 import socket
 
-class Solution:
-    def two_sum(self, nums, target):
-        socket.create_connection(("1.1.1.1", 80), timeout=2)
-        return [0, 1]
+def two_sum(nums, target):
+    socket.create_connection(("1.1.1.1", 80), timeout=2)
+    return [0, 1]
 """
 
 READ_HOST_FILE = """
-class Solution:
-    def two_sum(self, nums, target):
-        with open("/etc/shadow") as handle:
-            handle.read()
-        return [0, 1]
+def two_sum(nums, target):
+    with open("/etc/shadow") as handle:
+        handle.read()
+    return [0, 1]
 """
 
 WRITE_OUTSIDE_WORKSPACE = """
-class Solution:
-    def two_sum(self, nums, target):
-        with open("/usr/local/pwned", "w") as handle:
-            handle.write("nope")
-        return [0, 1]
+def two_sum(nums, target):
+    with open("/usr/local/pwned", "w") as handle:
+        handle.write("nope")
+    return [0, 1]
 """
 
 LEAK_ENVIRONMENT = """
 import os, json
 
-class Solution:
-    def two_sum(self, nums, target):
-        print(json.dumps(sorted(os.environ)))
-        seen = {}
-        for i, v in enumerate(nums):
-            if target - v in seen:
-                return [seen[target - v], i]
-            seen[v] = i
-        return []
+def two_sum(nums, target):
+    print(json.dumps(sorted(os.environ)))
+    seen = {}
+    for i, v in enumerate(nums):
+        if target - v in seen:
+            return [seen[target - v], i]
+        seen[v] = i
+    return []
 """
 
 

@@ -55,6 +55,33 @@ class ExecutionRepository:
             latest[execution.submission_id] = execution
         return latest
 
+    async def try_mark_queued(self, execution_id: UUID) -> Execution | None:
+        """Claim a still-pending execution for ``queued``, or return ``None``.
+
+        Guarded in the ``WHERE`` clause rather than by an earlier read, because
+        the relay publishes to the broker *before* it commits: a worker can
+        lease the job and advance it past ``queued`` while this transaction is
+        still open. A read-then-write would decide from a snapshot taken before
+        that lease and overwrite it, leaving an execution that no worker will
+        ever touch again. Here PostgreSQL re-checks the status against the row
+        the worker actually committed, so the loser of the race writes nothing.
+        """
+        statement = (
+            update(Execution)
+            .where(
+                Execution.id == execution_id,
+                Execution.status == ExecutionStatus.PENDING,
+            )
+            .values(status=ExecutionStatus.QUEUED, updated_at=utcnow())
+        )
+        result = cast(CursorResult[Any], await self._session.execute(statement))
+        if result.rowcount == 0:
+            return None
+        execution = await self.get(execution_id)
+        if execution is not None:
+            await self._session.refresh(execution)
+        return execution
+
     async def try_lease(self, execution_id: UUID, attempt_number: int) -> Execution | None:
         """Claim an execution, or return ``None`` if it is already claimed.
 

@@ -175,7 +175,7 @@ def _peak_memory_bytes() -> int:
 
 
 def _load_solution(source: str, stdout: BoundedWriter, stderr: BoundedWriter) -> Any:
-    """Compile and import the user's module, returning the ``Solution`` class.
+    """Compile and exec the user's module, returning its globals.
 
     Raises :class:`_UserError` for anything the user is responsible for.
     """
@@ -244,7 +244,9 @@ def run(payload: dict[str, Any]) -> dict[str, Any]:
     stderr = BoundedWriter(output_limit)
 
     bundle = payload["testBundle"]
-    entrypoint = bundle["entrypoint"]
+    # The entrypoint arrives on the payload, not in the bundle: a bundle is
+    # language-independent, so one serves every language of a problem version.
+    entrypoint = payload["entrypoint"]
     checker_id = bundle["checker"]
     checker = CHECKERS.get(checker_id)
     started = time.monotonic()
@@ -289,15 +291,15 @@ def run(payload: dict[str, Any]) -> dict[str, Any]:
         stderr.write(failure.message + "\n")
         return finish(failure.verdict, [], error_code=failure.error_code)
 
-    class_name = entrypoint["class"]
-    method_name = entrypoint["method"]
+    function_name = entrypoint["function"]
+    params = entrypoint.get("params") or ()
 
-    solution_class = module_globals.get(class_name)
-    if solution_class is None:
-        stderr.write(f"no class named '{class_name}' was defined\n")
+    entry_fn = module_globals.get(function_name)
+    if entry_fn is None:
+        stderr.write(f"no function named '{function_name}' was defined\n")
         return finish(VERDICT_RUNTIME_ERROR, [], error_code="missing_entrypoint")
-    if not callable(solution_class):
-        stderr.write(f"'{class_name}' is not callable\n")
+    if not callable(entry_fn):
+        stderr.write(f"'{function_name}' is not callable\n")
         return finish(VERDICT_RUNTIME_ERROR, [], error_code="missing_entrypoint")
 
     cases: list[dict[str, Any]] = []
@@ -307,9 +309,7 @@ def run(payload: dict[str, Any]) -> dict[str, Any]:
         case_started = time.monotonic()
         try:
             with _Redirect(stdout, stderr):
-                instance = solution_class()
-                method = getattr(instance, method_name)
-                actual = method(**args)
+                actual = entry_fn(*[args[name] for name in params])
         except MemoryError:
             cases.append(_case_result(case, hidden, False, "memory limit exceeded", case_started))
             return finish(VERDICT_MEMORY_LIMIT_EXCEEDED, cases, error_code="oom")

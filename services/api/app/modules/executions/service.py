@@ -46,6 +46,27 @@ class ExecutionService:
         """Called by the outbox relay once the job is on the broker."""
         await self._transition(execution, ExecutionStatus.QUEUED)
 
+    async def try_mark_queued(self, execution_id: UUID) -> bool:
+        """Mark an execution queued only while it is still pending.
+
+        The relay's counterpart to :meth:`try_lease`, and for the same reason:
+        the job is on the broker before this transaction commits, so a worker
+        may already have leased it. Returns whether this call was the one that
+        moved the row.
+        """
+        execution = await self._repository.try_mark_queued(execution_id)
+        if execution is None:
+            logger.info(
+                "execution %s advanced past pending before the relay marked it queued",
+                execution_id,
+            )
+            return False
+        # `_transition` normally mirrors this; the guarded UPDATE above took
+        # the row lock, so the worker cannot move the submission underneath us.
+        execution.submission.status = ExecutionStatus.QUEUED
+        await self._notify(execution)
+        return True
+
     async def try_lease(self, execution_id: UUID, attempt_number: int) -> Execution | None:
         """Claim an execution for this worker.
 
@@ -142,5 +163,19 @@ class ExecutionService:
         await self._notify(execution)
 
     async def _notify(self, execution: Execution) -> None:
-        """Wake any SSE stream watching this submission."""
-        await self._events.publish(execution.submission_id)
+        """Wake any SSE stream watching this submission.
+
+        Best effort by design. The wake-up only saves the stream a poll — it
+        already falls back to reading PostgreSQL — so a broker outage must not
+        roll back a status change that is otherwise correct and committed.
+        Losing a wake-up costs one poll interval; losing the transition strands
+        the execution, and the browser waits forever.
+        """
+        try:
+            await self._events.publish(execution.submission_id)
+        except Exception:
+            logger.warning(
+                "could not wake the streams watching submission %s; they will fall back to polling",
+                execution.submission_id,
+                exc_info=True,
+            )

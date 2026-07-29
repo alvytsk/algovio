@@ -3,27 +3,29 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
+
+import pytest
 
 from algovio_contracts import ExecutionRequest, ExecutionResult, Verdict
 from local_runner.backend import LocalSandboxBackend
 from local_runner.config import RunnerConfig
 from local_runner.service import RunnerService
-from local_runner.spool import SpoolLayout, spool_key
+from local_runner.spool import ContractMismatchError, SpoolLayout, spool_key
 
 MakeRequest = Callable[..., ExecutionRequest]
 
 TRIVIAL = """
-class Solution:
-    def two_sum(self, nums, target):
-        seen = {}
-        for i, v in enumerate(nums):
-            if target - v in seen:
-                return [seen[target - v], i]
-            seen[v] = i
-        return []
+def two_sum(nums, target):
+    seen = {}
+    for i, v in enumerate(nums):
+        if target - v in seen:
+            return [seen[target - v], i]
+        seen[v] = i
+    return []
 """
 
 
@@ -165,3 +167,28 @@ async def test_backend_reports_sandbox_error_when_no_runner_answers(
 
     assert result.verdict is Verdict.SANDBOX_ERROR
     assert result.error_code == "runner_timeout"
+
+
+def test_a_v1_job_is_rejected_with_a_version_message(tmp_path: Path) -> None:
+    """A version mismatch must read as one, not as a field error.
+
+    `contract_version` is a `Literal`, so validating the manifest first would
+    turn "this runner does not speak v1" into an unreadable shape complaint.
+    """
+    layout = SpoolLayout(tmp_path)
+    layout.ensure()
+    (layout.jobs / "abc-1.json").write_text(
+        json.dumps(
+            {
+                "manifest": {"contractVersion": "execution-contract/v1", "executionId": "abc"},
+                "testBundle": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ContractMismatchError) as caught:
+        layout.claim_next()
+
+    assert "execution-contract/v1" in str(caught.value)
+    assert caught.value.execution_id == "abc"

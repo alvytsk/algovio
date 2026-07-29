@@ -54,11 +54,20 @@ The manifest is built **entirely server-side** from the published problem versio
 
 | Field | Source |
 | --- | --- |
-| `runtimeId` | `ProblemVersion.runtime_id` (`python-3.13-v1`, never `latest`) |
-| `harnessVersion` | `ProblemVersion.harness_version` |
+| `runtimeId` | `ProblemVersionSolution.runtime_id` (`python-3.13-v1`, `node-24-v1`, never `latest`) |
+| `harnessVersion` | `ProblemVersionSolution.harness_version` |
+| `entrypoint` | `ProblemVersionSolution.entrypoint` — function name and ordered params |
 | `testBundleRef` | public bundle for `run`, hidden bundle for `submit` |
-| `limits` | `ProblemVersion.limits` |
+| `limits` | `ProblemVersion.limits` with the solution's `limits_override` merged over it |
 | `sourceCode`, `language` | the request body |
+
+Everything language-specific comes from the solution row for the submitted language. A request
+for a language the problem version does not declare is rejected with `422`.
+
+**The entrypoint travels on the manifest, not in the bundle.** A `TestBundle` is a checker and a
+list of cases — nothing about *how* code runs — so one bundle serves every language of a problem
+version, and adding a language adds no test data. See
+[ADR-0007](adr/0007-multi-language-execution.md).
 
 The request body accepts `sourceCode` and `language` and rejects everything else with `422`. A
 client cannot supply a shell command, an executable path, a Docker image, environment variables,

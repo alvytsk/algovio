@@ -51,7 +51,13 @@ bypass-selection = true
 [tool.ruff]
 line-length = 100
 target-version = "py313"
-extend-exclude = ["**/alembic/versions/*.py"]
+extend-exclude = [
+    "**/alembic/versions/*.py",
+    # Ruff formats Python code blocks inside Markdown. Design docs and plans
+    # quote fragments — class bodies, partial functions — that are not valid
+    # top-level modules, so formatting them corrupts the document.
+    "docs/**/*.md",
+]
 
 [tool.ruff.lint]
 select = [

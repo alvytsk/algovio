@@ -1,19 +1,35 @@
+import type { Language } from '@algovio/contracts';
 import Editor from '@monaco-editor/react';
 import { useEffect } from 'react';
 import { configureMonaco, EDITOR_THEME } from './monaco';
 
+const MONACO_LANGUAGE: Record<Language, string> = {
+  python: 'python',
+  typescript: 'typescript',
+};
+
 interface CodeEditorProps {
   value: string;
   onChange: (value: string) => void;
+  language: Language;
+  /**
+   * A stable per-language model path.
+   *
+   * This is what keeps undo history separate. Mutating one model's value and
+   * language instead would let Ctrl-Z restore Python source into the
+   * TypeScript editor.
+   */
+  path: string;
   readOnly?: boolean;
 }
 
-export function CodeEditor({ value, onChange, readOnly = false }: CodeEditorProps) {
+export function CodeEditor({ value, onChange, language, path, readOnly = false }: CodeEditorProps) {
   useEffect(configureMonaco, []);
 
   return (
     <Editor
-      language="python"
+      language={MONACO_LANGUAGE[language]}
+      path={path}
       theme={EDITOR_THEME}
       value={value}
       onChange={(next) => onChange(next ?? '')}
@@ -26,7 +42,7 @@ export function CodeEditor({ value, onChange, readOnly = false }: CodeEditorProp
         minimap: { enabled: false },
         scrollBeyondLastLine: false,
         automaticLayout: true,
-        tabSize: 4,
+        tabSize: language === 'typescript' ? 2 : 4,
         insertSpaces: true,
         renderLineHighlight: 'gutter',
         smoothScrolling: true,

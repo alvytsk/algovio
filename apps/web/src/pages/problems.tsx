@@ -12,7 +12,9 @@ export const DIFFICULTY_TONE: Record<Difficulty, BadgeTone> = {
 };
 
 export function ProblemsPage() {
-  const problems = useQuery({ queryKey: queryKeys.problems(), queryFn: api.listProblems });
+  // Wrapped, not passed by reference: `listProblems` takes an optional
+  // language, and react-query would hand it the query context as that argument.
+  const problems = useQuery({ queryKey: queryKeys.problems(), queryFn: () => api.listProblems() });
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">

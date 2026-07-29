@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, status
+from typing import Annotated
+
+from fastapi import APIRouter, Query, status
 
 from algovio_contracts import (
     ExecutionMode,
+    Language,
     ProblemDetail,
     ProblemSummary,
     SubmissionAccepted,
@@ -18,8 +21,12 @@ router = APIRouter(prefix="/problems", tags=["problems"])
 
 
 @router.get("", response_model=list[ProblemSummary], summary="List problems")
-async def list_problems(service: ProblemServiceDep) -> list[ProblemSummary]:
-    return await service.list_problems()
+async def list_problems(
+    service: ProblemServiceDep,
+    language: Annotated[Language | None, Query(description="Only problems offering it")] = None,
+) -> list[ProblemSummary]:
+    """List published problems, optionally only those offering `language`."""
+    return await service.list_problems(language)
 
 
 @router.get("/{slug}", response_model=ProblemDetail, summary="Get a problem")

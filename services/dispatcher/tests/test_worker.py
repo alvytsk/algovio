@@ -19,11 +19,17 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from tests.conftest import FakeBroker, InMemoryBundleStore
 
-from algovio_contracts import EXECUTION_CONTRACT_VERSION, ExecutionStatus, Verdict
+from algovio_contracts import (
+    EXECUTION_CONTRACT_VERSION,
+    ExecutionStatus,
+    InvalidStatusTransitionError,
+    Verdict,
+)
 from app.config import Settings
 from app.infrastructure.database.session import get_sessionmaker
 from app.infrastructure.redis.events import InMemoryEventBus
 from app.modules.executions.models import Execution
+from app.modules.executions.service import ExecutionService
 from app.modules.problems.models import Problem
 from app.modules.submissions.models import Submission
 from dispatcher.relay import OutboxRelay
@@ -31,16 +37,14 @@ from dispatcher.worker import ExecutionWorker
 from local_runner.backend import LocalSandboxBackend
 
 WRONG_ANSWER = """
-class Solution:
-    def two_sum(self, nums, target):
-        return [0, 1]
+def two_sum(nums, target):
+    return [0, 1]
 """
 
 INFINITE_LOOP = """
-class Solution:
-    def two_sum(self, nums, target):
-        while True:
-            pass
+def two_sum(nums, target):
+    while True:
+        pass
 """
 
 
@@ -214,6 +218,69 @@ async def test_an_unreadable_test_bundle_becomes_a_sandbox_error(
     assert execution.verdict is Verdict.SANDBOX_ERROR
     assert execution.error_code == "test_bundle_unavailable"
     assert submission.status is ExecutionStatus.FAILED
+
+
+async def test_an_unexpected_failure_still_leaves_the_execution_terminal(
+    client: AsyncClient,
+    seeded_problem: Problem,
+    broker: FakeBroker,
+    bundle_store: InMemoryBundleStore,
+    sandbox: LocalSandboxBackend,
+    settings: Settings,
+    reference_solution: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stranded execution is worse than a failed one.
+
+    Whatever breaks, the row must reach a terminal status: the SSE stream
+    closes on one, and a submission that never reaches one leaves the browser
+    waiting forever. The error injected here is the one that actually happened
+    — an illegal transition raised from a step the worker did not guard.
+    """
+    await _submit(client, reference_solution)
+    payload = await _relay_payload(broker, settings)
+
+    async def explode(*_: Any, **__: Any) -> None:
+        raise InvalidStatusTransitionError(ExecutionStatus.QUEUED, ExecutionStatus.RUNNING)
+
+    monkeypatch.setattr(ExecutionService, "mark_running", explode)
+
+    assert await _worker(sandbox, bundle_store).run(payload) is None
+
+    execution, submission = await _stored()
+    assert execution.status is ExecutionStatus.FAILED
+    assert execution.verdict is Verdict.SANDBOX_ERROR
+    assert execution.error_code == "dispatcher_error"
+    assert submission.status is ExecutionStatus.FAILED
+
+
+class _DeadEventBus(InMemoryEventBus):
+    """Redis unreachable for the whole execution."""
+
+    async def publish(self, submission_id: Any) -> None:
+        raise ConnectionError("redis is unreachable")
+
+
+async def test_an_unreachable_wake_up_bus_does_not_strand_the_execution(
+    client: AsyncClient,
+    seeded_problem: Problem,
+    broker: FakeBroker,
+    bundle_store: InMemoryBundleStore,
+    sandbox: LocalSandboxBackend,
+    settings: Settings,
+    reference_solution: str,
+) -> None:
+    """Redis is a wake-up, not a record. Losing it costs a poll, not a verdict."""
+    await _submit(client, reference_solution)
+    payload = await _relay_payload(broker, settings)
+
+    result = await ExecutionWorker(sandbox, bundle_store, _DeadEventBus()).run(payload)
+
+    assert result is not None
+    assert result.verdict is Verdict.ACCEPTED
+    execution, submission = await _stored()
+    assert execution.status is ExecutionStatus.COMPLETED
+    assert submission.status is ExecutionStatus.COMPLETED
 
 
 async def test_a_job_from_an_unknown_contract_version_is_refused(

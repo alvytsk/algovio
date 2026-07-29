@@ -1,4 +1,4 @@
-"""The dispatcher <-> sandbox execution contract (``execution-contract/v1``).
+"""The dispatcher <-> sandbox execution contract (``execution-contract/v2``).
 
 Design rule: the manifest is **declarative**. It never contains a shell
 command, an executable path, an image reference or arbitrary environment
@@ -10,7 +10,7 @@ problem version. None of it is client-controlled.
 """
 
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -51,16 +51,47 @@ class ExecutionLimits(ContractModel):
 class EntrypointSpec(ContractModel):
     """Which callable the harness must invoke."""
 
-    class_name: str = Field(alias="class", min_length=1)
-    method: str = Field(min_length=1)
+    function: str = Field(min_length=1)
+    params: tuple[str, ...] = ()
+    """Ordered parameter names.
+
+    Both harnesses invoke positionally, so only the order is load-bearing at
+    execution time. Content authoring is what keeps the names meaningful: the
+    loader checks them against every test case's arguments.
+    """
+
+
+class ExecutionLimitsOverride(ContractModel):
+    """A partial :class:`ExecutionLimits`, merged over a version's baseline.
+
+    Every field is optional and carries the same bounds as the full model, so
+    an override can never widen a limit past what the contract allows.
+    """
+
+    cpu_time_ms: int | None = Field(default=None, gt=0, le=60_000)
+    wall_time_ms: int | None = Field(default=None, gt=0, le=120_000)
+    memory_bytes: int | None = Field(default=None, gt=0, le=2 * 1024**3)
+    output_bytes: int | None = Field(default=None, gt=0, le=8 * 1024**2)
+    processes: int | None = Field(default=None, gt=0, le=256)
+
+    def merge_onto(self, base: ExecutionLimits) -> ExecutionLimits:
+        """Return ``base`` with every supplied field replaced.
+
+        The result is validated as a complete :class:`ExecutionLimits`, so a
+        merge can never produce limits the sandbox would reject.
+        """
+        supplied = self.model_dump(exclude_none=True)
+        return ExecutionLimits.model_validate({**base.model_dump(), **supplied})
 
 
 class TestCase(ContractModel):
     """A single test case.
 
-    ``args`` are keyword arguments for the entrypoint method. ``expected`` is
-    interpreted by the bundle's checker and may be ``None`` for checkers that
-    validate a property of the answer rather than a literal value.
+    ``args`` maps parameter name to value. A harness binds them by keyword or
+    positionally, using ``EntrypointSpec.params`` for the order; which one is a
+    property of the harness, not of the data. ``expected`` is interpreted by
+    the bundle's checker and may be ``None`` for checkers that validate a
+    property of the answer rather than a literal value.
     """
 
     id: str = Field(min_length=1)
@@ -72,14 +103,13 @@ class TestCase(ContractModel):
 class TestBundle(ContractModel):
     """Resolved test data for one problem version and one execution mode.
 
-    Bundles live in object storage (Garage). Hidden bundles are only ever read
-    server-side; they are never returned by the REST API and never reach the
-    frontend bundle.
+    Language-independent by construction: a bundle is a checker and a list of
+    cases. Everything about *how* code runs — the entrypoint, the harness —
+    lives on the manifest, which is what lets one bundle serve every language
+    of a problem version.
     """
 
-    bundle_version: int = 1
-    harness_version: str
-    entrypoint: EntrypointSpec
+    bundle_version: Literal[2] = 2
     checker: CheckerId
     cases: tuple[TestCase, ...] = Field(min_length=1)
 
@@ -92,7 +122,7 @@ class ExecutionManifest(ContractModel):
     can be logged in full.
     """
 
-    contract_version: str = EXECUTION_CONTRACT_VERSION
+    contract_version: Literal["execution-contract/v2"] = EXECUTION_CONTRACT_VERSION
     execution_id: UUID
     submission_id: UUID
     problem_version_id: UUID
@@ -103,6 +133,7 @@ class ExecutionManifest(ContractModel):
     source_code: str
     test_bundle_ref: str
     harness_version: str
+    entrypoint: EntrypointSpec
     limits: ExecutionLimits
 
     @property

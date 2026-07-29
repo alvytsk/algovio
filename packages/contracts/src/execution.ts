@@ -32,4 +32,4 @@ export type ExecutionLimits = z.infer<typeof executionLimitsSchema>;
 export { verdictSchema };
 
 /** Version of the dispatcher <-> sandbox contract. */
-export const EXECUTION_CONTRACT_VERSION = 'execution-contract/v1';
+export const EXECUTION_CONTRACT_VERSION = 'execution-contract/v2';

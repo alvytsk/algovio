@@ -3,9 +3,9 @@
 **Master patterns. Explain solutions. Pass interviews.**
 
 Algovio is a practice platform for algorithmic coding interviews. You open a problem, write a
-Python solution, run it against the public examples, submit it against a hidden test suite, and
-watch the verdict arrive live. Every submission is executed in an isolated sandbox — never inside
-the API and never inside a queue worker.
+Python or TypeScript solution, run it against the public examples, submit it against a hidden
+test suite, and watch the verdict arrive live. Every submission is executed in an isolated
+sandbox — never inside the API and never inside a queue worker.
 
 This repository is **milestone 1**: a technical foundation plus one complete vertical slice
 (problem → editor → run → submit → sandboxed execution → live status → history).
@@ -130,6 +130,7 @@ make lint        # ruff format --check, ruff check, biome ci
 make typecheck   # mypy and tsc
 make format      # ruff format, ruff check --fix, biome check --write
 make check       # lint + typecheck + test
+make validate-content  # run every reference solution in the pinned sandbox runtimes
 make smoke       # end-to-end check against a running stack
 make hooks       # install the lefthook git hooks
 ```
@@ -209,8 +210,11 @@ a source string and a language, and nothing else.
   implements it; the Firecracker backend is a roadmap item, deliberately not stubbed out.
 - **No authentication.** `Submission.user_id` is nullable and unused. JWT auth can be added
   without a structural migration.
-- **One language.** Python 3.13 only, runtime id `python-3.13-v1`.
-- **One problem.** `two-sum`. Adding problems is a content change, not a code change.
+- **The Node memory limit is approximate.** `RLIMIT_AS` cannot be applied to V8, so a TypeScript
+  execution is bounded by `--max-old-space-size` with the container cgroup as the hard backstop.
+  See [ADR-0007](docs/adr/0007-multi-language-execution.md).
+- **One problem.** `two-sum`. Adding problems — or a language to an existing one — is a content
+  change, not a code change.
 - **Migrations run on API start-up.** Convenient locally, wrong for a real deployment; there it
   becomes an ordered deploy step.
 - **Single-node Garage with `replication_factor = 1`.** Development sizing.

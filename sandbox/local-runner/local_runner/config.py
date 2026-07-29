@@ -37,12 +37,16 @@ class RunnerConfig:
     account it would be charged against their whole session. See
     :class:`local_runner.executor.ExecutorConfig`."""
 
+    node_executable: str = "node"
+    """Resolved from PATH: the sandbox image installs Node alongside Python."""
+
     @classmethod
     def from_env(cls) -> RunnerConfig:
         return cls(
             spool_dir=_env_path("SANDBOX_SPOOL_DIR", "/spool"),
             workspace_root=_env_path("SANDBOX_WORKSPACE_DIR", "/workspace"),
             python_executable=os.environ.get("SANDBOX_PYTHON", sys.executable),
+            node_executable=os.environ.get("SANDBOX_NODE", "node"),
             poll_interval_seconds=_env_int("SANDBOX_POLL_INTERVAL_MS", 50) / 1000,
             sweep_after_seconds=_env_int("SANDBOX_SWEEP_AFTER_SECONDS", 600),
             apply_rlimits=_env_bool("SANDBOX_APPLY_RLIMITS", True),

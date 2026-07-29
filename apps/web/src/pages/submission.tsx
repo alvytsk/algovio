@@ -66,6 +66,9 @@ export function SubmissionPage({ submissionId }: { submissionId: string }) {
       <Card>
         <CardHeader>
           <CardTitle>Source</CardTitle>
+          {/* Without this a standalone submission page shows source with no
+              indication of what language it is. */}
+          <span className="font-mono text-[11px] text-graphite-600">{detail.language}</span>
         </CardHeader>
         <pre className="overflow-x-auto px-4 py-3 font-mono text-xs leading-relaxed text-graphite-200">
           {detail.sourceCode}

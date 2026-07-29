@@ -1,6 +1,7 @@
 """Declarative description of ``content/problems/<slug>/problem.yaml``."""
 
-from typing import Final
+from collections.abc import Mapping
+from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -10,12 +11,11 @@ from algovio_contracts import (
     Difficulty,
     EntrypointSpec,
     ExecutionLimits,
+    ExecutionLimitsOverride,
     Language,
     ProblemStatus,
     WorkedExample,
 )
-
-PROBLEM_SCHEMA_VERSION: Final = 1
 
 
 class _ManifestModel(BaseModel):
@@ -29,26 +29,34 @@ class _ManifestModel(BaseModel):
     )
 
 
+PROBLEM_SCHEMA_VERSION: Final = 2
+
+
 class ProblemFiles(_ManifestModel):
-    """Names of the sibling files that make up the problem, relative to
-    ``problem.yaml``."""
+    """Sibling files shared by every language, relative to ``problem.yaml``."""
 
     statement: str = "statement.md"
-    starter: str = "starter.py"
-    reference: str = "reference.py"
     public_tests: str = "tests.public.json"
     hidden_tests: str = "tests.hidden.json"
 
 
+class SolutionManifest(_ManifestModel):
+    """Everything needed to execute one language for this problem."""
+
+    runtime: str = Field(pattern=r"^[a-z0-9.\-]+-v\d+$")
+    harness: str
+    entrypoint: EntrypointSpec
+    signature: str
+    starter: str
+    reference: str
+    limits: ExecutionLimitsOverride | None = None
+    """Merged over the problem's baseline limits. Absent means "inherit"."""
+
+
 class ProblemManifest(_ManifestModel):
-    """The contents of ``problem.yaml``.
+    """The contents of ``problem.yaml``."""
 
-    Everything the execution pipeline needs is declared here: there is no place
-    for a content author to specify a command, an image or an environment
-    variable. The runtime is a pinned identifier, never ``latest``.
-    """
-
-    schema_version: int = Field(default=PROBLEM_SCHEMA_VERSION, ge=1)
+    schema_version: Literal[2] = PROBLEM_SCHEMA_VERSION
     slug: str = Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)
     title: str = Field(min_length=1, max_length=200)
     difficulty: Difficulty
@@ -58,16 +66,10 @@ class ProblemManifest(_ManifestModel):
     patterns: tuple[str, ...] = ()
     topics: tuple[str, ...] = ()
 
-    language: Language = Language.PYTHON
-    runtime: str = Field(pattern=r"^[a-z0-9.\-]+-v\d+$")
-    """Pinned runtime identifier, e.g. ``python-3.13-v1``."""
-
-    harness: str
     checker: CheckerId
-    entrypoint: EntrypointSpec
-    signature: str
-
     limits: ExecutionLimits
+    solutions: Mapping[Language, SolutionManifest] = Field(min_length=1)
+
     examples: tuple[WorkedExample, ...] = ()
     constraints: tuple[str, ...] = ()
     files: ProblemFiles = ProblemFiles()

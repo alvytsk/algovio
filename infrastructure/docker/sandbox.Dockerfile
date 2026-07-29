@@ -35,6 +35,39 @@ COPY packages/contracts/ packages/contracts/
 COPY sandbox/local-runner/ sandbox/local-runner/
 RUN uv sync --frozen --no-dev --package algovio-local-runner
 
+# ---------------------------------------------------------------------------
+# Node 24, for the TypeScript harness.
+#
+# Only the `node` binary is installed: no npm, no corepack, no node_modules.
+# The harness has no dependencies, so the image keeps its "no application
+# code, no credentials" property.
+#
+# Tarballs and checksums are architecture-specific; a single pinned URL would
+# hand an ARM developer the wrong binary. Bumping NODE_VERSION means replacing
+# both checksums from that release's SHASUMS256.txt — `sha256sum -c -` fails
+# the build loudly if they do not match, which is the intended behaviour.
+# ---------------------------------------------------------------------------
+ARG TARGETARCH
+ARG NODE_VERSION=24.18.0
+ARG NODE_SHA256_AMD64=55aa7153f9d88f28d765fcdad5ae6945b5c0f98a36881703817e4c450fa76742
+ARG NODE_SHA256_ARM64=58c9520501f6ae2b52d5b210444e24b9d0c029a58c5011b797bc1fe7105886f6
+
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+      amd64) NODE_ARCH=x64; NODE_SHA256="${NODE_SHA256_AMD64}" ;; \
+      arm64) NODE_ARCH=arm64; NODE_SHA256="${NODE_SHA256_ARM64}" ;; \
+      *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    apt-get update && apt-get install -y --no-install-recommends curl xz-utils; \
+    curl -fsSLO "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz"; \
+    echo "${NODE_SHA256}  node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz" | sha256sum -c -; \
+    tar -xJf "node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz" \
+        --strip-components=2 -C /usr/local/bin \
+        "node-v${NODE_VERSION}-linux-${NODE_ARCH}/bin/node"; \
+    rm -f "node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz"; \
+    apt-get purge -y curl xz-utils && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*; \
+    node --version
+
 # A dedicated unprivileged user. The uid matches the dispatcher's so both can
 # use the shared spool volume.
 RUN groupadd --gid 10001 sandbox \
