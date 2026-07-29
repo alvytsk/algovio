@@ -56,7 +56,7 @@ The manifest is built **entirely server-side** from the published problem versio
 | --- | --- |
 | `runtimeId` | `ProblemVersionSolution.runtime_id` (`python-3.13-v1`, `node-24-v1`, never `latest`) |
 | `harnessVersion` | `ProblemVersionSolution.harness_version` |
-| `entrypoint` | `ProblemVersionSolution.entrypoint` — class, method, ordered params |
+| `entrypoint` | `ProblemVersionSolution.entrypoint` — function name and ordered params |
 | `testBundleRef` | public bundle for `run`, hidden bundle for `submit` |
 | `limits` | `ProblemVersion.limits` with the solution's `limits_override` merged over it |
 | `sourceCode`, `language` | the request body |
