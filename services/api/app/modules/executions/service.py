@@ -163,5 +163,19 @@ class ExecutionService:
         await self._notify(execution)
 
     async def _notify(self, execution: Execution) -> None:
-        """Wake any SSE stream watching this submission."""
-        await self._events.publish(execution.submission_id)
+        """Wake any SSE stream watching this submission.
+
+        Best effort by design. The wake-up only saves the stream a poll — it
+        already falls back to reading PostgreSQL — so a broker outage must not
+        roll back a status change that is otherwise correct and committed.
+        Losing a wake-up costs one poll interval; losing the transition strands
+        the execution, and the browser waits forever.
+        """
+        try:
+            await self._events.publish(execution.submission_id)
+        except Exception:
+            logger.warning(
+                "could not wake the streams watching submission %s; they will fall back to polling",
+                execution.submission_id,
+                exc_info=True,
+            )

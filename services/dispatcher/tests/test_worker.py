@@ -254,6 +254,35 @@ async def test_an_unexpected_failure_still_leaves_the_execution_terminal(
     assert submission.status is ExecutionStatus.FAILED
 
 
+class _DeadEventBus(InMemoryEventBus):
+    """Redis unreachable for the whole execution."""
+
+    async def publish(self, submission_id: Any) -> None:
+        raise ConnectionError("redis is unreachable")
+
+
+async def test_an_unreachable_wake_up_bus_does_not_strand_the_execution(
+    client: AsyncClient,
+    seeded_problem: Problem,
+    broker: FakeBroker,
+    bundle_store: InMemoryBundleStore,
+    sandbox: LocalSandboxBackend,
+    settings: Settings,
+    reference_solution: str,
+) -> None:
+    """Redis is a wake-up, not a record. Losing it costs a poll, not a verdict."""
+    await _submit(client, reference_solution)
+    payload = await _relay_payload(broker, settings)
+
+    result = await ExecutionWorker(sandbox, bundle_store, _DeadEventBus()).run(payload)
+
+    assert result is not None
+    assert result.verdict is Verdict.ACCEPTED
+    execution, submission = await _stored()
+    assert execution.status is ExecutionStatus.COMPLETED
+    assert submission.status is ExecutionStatus.COMPLETED
+
+
 async def test_a_job_from_an_unknown_contract_version_is_refused(
     client: AsyncClient,
     seeded_problem: Problem,
